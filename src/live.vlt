@@ -16,7 +16,7 @@ import id_effect_cli::{RunMainConfig, run_main}
 import std::os::unix::fs::MetadataExt
 import std::process::ExitCode
 import std::sync::{Arc, Mutex, PoisonError}
-import sysinfo::{ProcessesToUpdate, System}
+import sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind}
 
 -- The uid owning /proc/<pid>, or None once the process is gone or unreadable.
 proc_uid : u32 -> Option<u32>
@@ -83,11 +83,15 @@ instance ProcessTable LiveTable
     sync $ move \-> refreshed $ &system
 
 -- Every process refreshed, and the dead ones dropped. Said explicitly because
--- sysinfo 0.33's refresh_all keeps dead processes in the table.
+-- sysinfo 0.33's refresh_all keeps dead processes in the table. The refresh
+-- names what the log needs: memory, and the command line (read once per
+-- process). A plain refresh_processes leaves the command line empty, so every
+-- kill was logged as `cmdline=(no cmdline)` (#2).
 refreshed : &Mutex<System> -> Vec<ProcessInfo>
 refreshed system =
   mut locked = system.lock ().unwrap_or_else PoisonError::into_inner
-  _updated = locked.refresh_processes ProcessesToUpdate::All true
+  kind = ((ProcessRefreshKind::nothing ()).with_memory ()).with_cmd UpdateKind::OnlyIfNotSet
+  _updated = locked.refresh_processes_specifics ProcessesToUpdate::All true kind
   listed $ &locked
 
 -- The unit value, for `succeed UNIT`: a literal `()` argument reads as a

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1
+
+- Few threads, little memory: the NixOS module runs the daemon with one tokio worker,
+  one rayon thread and two malloc arenas. 0.1.0 started one of each pool per core:
+  65 threads and 125 MB on a 32-core host (#1). Outside the module, set
+  `TOKIO_WORKER_THREADS=1 RAYON_NUM_THREADS=1 MALLOC_ARENA_MAX=2` yourself.
+- The kill log line names the command again: the process walk asks sysinfo for
+  command lines, which a plain refresh leaves empty (`cmdline=(no cmdline)`, #2).
+- The VM test runs on 4 cores and asserts both.
+
 ## 0.1.0
 
 First release as its own repository (it lived in Industrial/nixos-dotfiles as

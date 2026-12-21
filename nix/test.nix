@@ -6,6 +6,8 @@ self: {
   nodes.machine = {
     imports = [self.nixosModules.default];
     virtualisation.memorySize = 1024;
+    # More than one core, so a thread pool sized by core count would show (#1).
+    virtualisation.cores = 4;
     users.users.alice = {
       isNormalUser = true;
       uid = 1000;
@@ -21,6 +23,10 @@ self: {
 
     with subtest("runs as the configured user"):
         machine.succeed("test \"$(ps -o user= -C oomkiller)\" = alice")
+
+    with subtest("a few threads, whatever the core count"):
+        machine.succeed("test \"$(nproc)\" -ge 4")
+        machine.succeed("test \"$(ps -o nlwp= -C oomkiller)\" -le 4")
 
     with subtest("below the threshold nothing is killed"):
         # Transient units, not `su … &`: a background job of a finished su
@@ -49,9 +55,13 @@ self: {
         except Exception:
             print(machine.execute("free -m; ps -o pid,rss,stat,comm,args -u alice; systemctl status hog oomkiller --no-pager -n 8")[1])
             raise
+        # The log names the command (#2).
+        machine.succeed("journalctl -u oomkiller | grep 'Killed process name=tail' | grep -q 'cmdline=tail'")
         machine.wait_until_fails("pgrep -u alice -x tail", timeout=30)
         machine.succeed("journalctl -u oomkiller | grep -q 'Memory threshold exceeded (90%)'")
-        # The daemon itself survives.
+        # The daemon itself survives, still small after a walk of the process table (#1).
         machine.succeed("systemctl is-active oomkiller.service")
+        machine.succeed("test \"$(ps -o nlwp= -C oomkiller)\" -le 4")
+        machine.succeed("test \"$(ps -o rss= -C oomkiller)\" -lt 30000")
   '';
 }

@@ -46,6 +46,14 @@ in {
       after = ["basic.target"];
       # The daemon signals through kill(1).
       path = [pkgs.coreutils];
+      # One thread is all a once-a-second check needs. Unset, id_effect's tokio runtime and
+      # sysinfo's rayon pool each start one thread per core, and glibc gives every thread
+      # its own malloc arena: 65 threads and 125 MB on a 32-core host (#1).
+      environment = {
+        TOKIO_WORKER_THREADS = "1";
+        RAYON_NUM_THREADS = "1";
+        MALLOC_ARENA_MAX = "2";
+      };
 
       serviceConfig = {
         Type = "simple";

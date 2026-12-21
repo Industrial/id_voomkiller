@@ -48,8 +48,10 @@ writable paths). The flake also has `packages.<system>.default` and
 
 ```sh
 cargo install id_voomkiller
-oomkiller
+TOKIO_WORKER_THREADS=1 RAYON_NUM_THREADS=1 MALLOC_ARENA_MAX=2 oomkiller
 ```
+
+The variables keep it at a few threads and a few MB; the NixOS module sets them.
 
 ## Development
 
