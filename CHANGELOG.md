@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- The repository's `.envrc` loads devenv's direnvrc before `use devenv`, so
+  direnv enters the development shell (#4). No change to the daemon.
+
 ## 0.1.1
 
 - Few threads, little memory: the NixOS module runs the daemon with one tokio worker,
