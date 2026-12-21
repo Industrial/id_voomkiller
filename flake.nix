@@ -1,0 +1,37 @@
+{
+  description = "id_voomkiller: SIGKILL a user's largest process once system memory use reaches 90%";
+
+  # Consumers set `inputs.nixpkgs.follows`, so this pin only matters for
+  # building the repository on its own. The flake takes nothing from devenv:
+  # devenv.nix is the development environment, this file is what consumers get.
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = {
+    self,
+    nixpkgs,
+  }: let
+    # /proc and kill(2): Linux only.
+    systems = ["x86_64-linux" "aarch64-linux"];
+    forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+  in {
+    packages = forAllSystems (pkgs: rec {
+      id_voomkiller = pkgs.callPackage ./nix/package.nix {};
+      default = id_voomkiller;
+    });
+
+    overlays.default = final: _prev: {
+      id_voomkiller = final.callPackage ./nix/package.nix {};
+    };
+
+    nixosModules.default = import ./nix/module.nix self;
+
+    checks = forAllSystems (pkgs: {
+      # The package builds with its tests on (nix/package.nix: doCheck).
+      package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      # The module on a VM: the unit runs as its user and kills that user's hog.
+      module = pkgs.testers.runNixOSTest (import ./nix/test.nix self);
+    });
+
+    formatter = forAllSystems (pkgs: pkgs.alejandra);
+  };
+}

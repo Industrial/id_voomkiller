@@ -1,4 +1,4 @@
-//! oomkiller: a daemon that SIGKILLs the current user's largest process once
+//! id_voomkiller (binary `oomkiller`): a daemon that SIGKILLs the current user's largest process once
 //! system memory use reaches 90%.
 //!
 //! The source is Voltaic on id_effect:

@@ -1,9 +1,26 @@
 [package]
-name = "oomkiller"
+name = "id_voomkiller"
 version = "0.1.0"
 edition = "2024"
-authors = ["Industrial <tom.wieland@gmail.com>"]
-description = "A daemon that monitors system memory and kills the highest memory-consuming process when memory usage exceeds 90%"
+authors = ["Industrial"]
+description = "A Linux daemon that SIGKILLs its user's largest process once system memory use reaches 90%, written in Voltaic on id_effect"
+license = "MIT"
+repository = "https://github.com/Industrial/id_voomkiller"
+homepage = "https://github.com/Industrial/id_voomkiller"
+readme = "README.md"
+keywords = ["oom", "memory", "daemon", "linux", "voltaic"]
+categories = ["command-line-utilities", "os::linux-apis"]
+# The crate is the Rust and Voltaic sources; the Nix and devenv files are for
+# the repository, not for crates.io.
+include = [
+  "src/**",
+  "build.rs",
+  "Cargo.toml",
+  "Cargo.lock",
+  "README.md",
+  "LICENSE",
+  "CHANGELOG.md",
+]
 
 build = "build.rs"
 
@@ -11,24 +28,23 @@ build = "build.rs"
 # 0.33: the version id_effect_cli 0.13.0 already pulls in (through id_effect's
 # default "compute" feature), so the build carries one sysinfo, not two.
 sysinfo = "0.33"
-# The same pin as rust/Cargo.toml's [workspace.dependencies]. Spelled out rather
-# than `workspace = true`, because the oomkiller-src flake input builds this crate
-# on its own, without the workspace.
+# One id_effect version per build (types do not unify across versions): pinned exactly.
 id_effect = { version = "=0.13.0", default-features = false }
 id_effect_cli = { version = "=0.13.0", default-features = false }
 
 # Voltaic as a library: build.rs compiles src/*.vlt to Rust. The published
 # crates ship their generated Rust, so no voltaic binary or bootstrap is needed.
-# Pinned exactly: the compiler decides what this daemon kills, and 0.2.0 has
-# silent miscompiles that 0.2.1 fixes. Bump deliberately, re-running the tests.
+# Pinned exactly: the compiler decides what this daemon kills (0.2.0 had
+# silent miscompiles). Bump deliberately and re-run the tests.
 [build-dependencies]
 voltaic-driver = "=2.0.0"
 voltaic-diag = "=2.0.0"
 
 [lib]
-name = "oomkiller"
+name = "id_voomkiller"
 path = "src/lib.rs"
 
+# The binary keeps the name it has always had: units, scripts and journals say `oomkiller`.
 [[bin]]
 name = "oomkiller"
 path = "src/main.rs"

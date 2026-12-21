@@ -1,0 +1,52 @@
+# Agent instructions
+
+id_voomkiller is one small tool in its own repository: a crate (`id_voomkiller`,
+binary `oomkiller`) and a flake (package, overlay, NixOS module, checks). It is
+part of a set of `id_v*` tools kept on each other's latest releases by
+[equilibrium](https://github.com/Industrial/equilibrium).
+
+## Layout
+
+| Path | What |
+|------|------|
+| `src/policy.vlt` | Pure decisions: the threshold, the victim, the log lines |
+| `src/ports.vlt` | Capabilities, errors, the environment |
+| `src/daemon.vlt` | The check and its schedule, as effects; tested against fakes |
+| `src/live.vlt` | The real machine (sysinfo, /proc, kill(1)) and `run_main`; the only file that touches it |
+| `src/lib.rs`, `src/main.rs` | `include!`s of the generated Rust, and the entry point |
+| `build.rs` | Compiles `src/*.vlt` into `OUT_DIR` with `voltaic-driver` |
+| `nix/package.nix` | The package, from `Cargo.lock` alone (no generated Cargo.nix) |
+| `nix/module.nix` | `services.id_voomkiller`: unit `oomkiller.service` and its hardening |
+| `nix/test.nix` | NixOS VM test: runs as its user, kills that user's hog past 90% |
+| `devenv.nix` | The development environment; `flake.nix` never imports it |
+
+## Commands
+
+Run everything through devenv; nothing else is assumed on PATH.
+
+```sh
+devenv shell -- check       # fmt, clippy -D warnings, tests, cargo package
+devenv shell -- check-nix   # alejandra, nix flake check (package + VM test)
+devenv test                 # both: the CI gate
+```
+
+## Rules
+
+- Source is Voltaic (`.vlt`) on id_effect. Do not add hand-written Rust beyond
+  the `include!`s, and no hand-rolled threads, loops or retries: use id_effect's
+  `Schedule` and effects.
+- Voltaic and id_effect are pinned exactly (`=x.y.z`). Bump them deliberately and
+  run the full gate: the compiler decides what this daemon kills.
+- `Cargo.lock` is committed and is what Nix builds from. After any dependency
+  change, `cargo metadata` (or a build) updates it; never hand-edit it.
+- Behaviour changes need a test in the `.vlt` file they touch, and a VM test
+  change when the unit's behaviour on a host changes.
+- Keep the binary and unit name `oomkiller`: hosts and journals depend on it.
+- Commits are conventional (`feat:`, `fix:`, `chore:` …): equilibrium picks the
+  next release version from them.
+
+## Releases
+
+A GitHub Release `vX.Y.Z` is a release; `Cargo.toml`'s version must equal it for
+`publish.yml` to publish to crates.io. Flake consumers pin the tag
+(`github:Industrial/id_voomkiller/vX.Y.Z`), and equilibrium moves that pin.

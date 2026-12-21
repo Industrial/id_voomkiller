@@ -1,0 +1,3 @@
+# Keys allowed to sign release tags (git verify-tag, gpg.format=ssh).
+# One line per key: <principal> namespaces="git" <ssh-ed25519 AAAA...>
+# Until a key is listed here, publish.yml refuses every tag.

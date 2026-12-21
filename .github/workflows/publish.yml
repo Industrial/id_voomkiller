@@ -1,0 +1,136 @@
+name: Publish
+# On a published GitHub Release vX.Y.Z (equilibrium's or a person's):
+#
+#   verify     the tag is annotated and signed by a key in .github/allowed_signers,
+#              and equals Cargo.toml's version (if not, nothing is published: an
+#              equilibrium release that did not bump the manifest,
+#              Industrial/equilibrium#13)
+#   build      the flake-built binary, built twice (reproducible), the .crate,
+#              a CycloneDX SBOM, and build provenance for the binary and the
+#              .crate (actions/attest-build-provenance); all attached to the release
+#   publish    cargo publish through crates.io Trusted Publishing (GitHub OIDC,
+#              no stored secret). Only the very first publish of the crate used
+#              a token, because Trusted Publishing is configured on an existing
+#              crate; CARGO_REGISTRY_TOKEN is the fallback while it is set.
+#
+# workflow_dispatch with dry_run runs everything but the upload to crates.io.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to (re)publish, e.g. v0.1.0"
+        required: true
+      dry_run:
+        description: "Dry run: cargo publish --dry-run, nothing uploaded"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - name: The tag is signed by an allowed key
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git cat-file -t "$TAG")" = tag || { echo "::error::$TAG is a lightweight tag; releases need a signed annotated tag"; exit 1; }
+          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag "$TAG"
+      - name: The tag is Cargo.toml's version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" = "$TAG" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$TAG is not Cargo.toml's version v$version: nothing is published (Industrial/equilibrium#13)"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: verify
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: cachix/install-nix-action@v31
+      - name: Binary, built twice (fails if the outputs differ)
+        run: |
+          nix build .#default -L
+          nix build .#default --rebuild -L
+          mkdir -p dist
+          cp result/bin/oomkiller "dist/oomkiller-$TAG-x86_64-linux"
+      - name: .crate and SBOM
+        run: |
+          nix shell nixpkgs#cargo nixpkgs#rustc nixpkgs#cargo-cyclonedx --command bash -c '
+            cargo package --locked
+            cp target/package/id_voomkiller-*.crate dist/
+            cargo cyclonedx --format json --override-filename id_voomkiller.cdx
+            cp id_voomkiller.cdx.json "dist/id_voomkiller-$TAG.cdx.json"
+          '
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/oomkiller-*
+            dist/id_voomkiller-*.crate
+      - uses: actions/attest-sbom@v2
+        with:
+          subject-path: dist/oomkiller-*
+          sbom-path: dist/id_voomkiller-${{ env.TAG }}.cdx.json
+      - name: Attach to the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  publish:
+    needs: [verify, build]
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: cachix/install-nix-action@v31
+      - name: crates.io token through Trusted Publishing (OIDC)
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+        continue-on-error: true
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          nix shell nixpkgs#cargo nixpkgs#rustc --command bash -c '
+            version=$(sed -n "s/^version = \"\(.*\)\"/\1/p" Cargo.toml | head -1)
+            if [ -z "$DRY_RUN" ] && curl -fsS -A "id_voomkiller-publish (github.com/Industrial/id_voomkiller)" "https://crates.io/api/v1/crates/id_voomkiller/$version" >/dev/null 2>&1; then
+              echo "id_voomkiller $version is already on crates.io"; exit 0
+            fi
+            cargo publish --locked $DRY_RUN
+          '
