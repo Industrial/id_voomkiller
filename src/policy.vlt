@@ -8,125 +8,118 @@
 -- half-up rounding for the log figures.
 
 -- Kill when used memory reaches this percentage of total.
-export const MEMORY_THRESHOLD_PERCENT : u64 = 90
+pub const MEMORY_THRESHOLD_PERCENT : u64 = 90
 
 -- Longest command line a log line carries, ellipsis included.
-export const CMDLINE_LOG_CHARS : usize = 240
+pub const CMDLINE_LOG_CHARS : usize = 240
 
 const KIB : u64 = 1024
 const MIB : u64 = 1048576
 const GIB : u64 = 1073741824
 
 -- A candidate victim, as the process table read it from sysinfo and /proc.
-export data ProcessInfo {
-  export pid u32,
-  export uid u32,
-  export memory u64,
-  export name String,
-  export cmdline String,
-}
-  deriving (Debug, Clone, PartialEq)
+@derive Debug Clone PartialEq
+pub data ProcessInfo
+  pub pid     u32
+  pub uid     u32
+  pub memory  u64
+  pub name    String
+  pub cmdline String
 
 -- One memory reading, in bytes.
-export data Reading {
-  export used u64,
-  export total u64,
-}
-  deriving (Debug, Clone, Copy, PartialEq, Eq)
+@derive Debug Clone Copy PartialEq Eq
+pub data Reading
+  pub used  u64
+  pub total u64
 
 -- What one check did. Under the threshold nothing happens; over it, the
 -- largest owned process is killed, or the kill fails, or there is none.
-export data Tick
+@derive Debug Clone PartialEq
+pub data Tick
   = Idle
   | NoVictim Reading
   | Killed Reading ProcessInfo
   | KillFailed Reading ProcessInfo String
-  deriving (Debug, Clone, PartialEq)
 
 -- A journal line: Info goes to stdout, Warn to stderr.
-export data Line
+@derive Debug Clone PartialEq Eq
+pub data Line
   = Info String
   | Warn String
-  deriving (Debug, Clone, PartialEq, Eq)
 
 -- `num / den` rounded half-up, to two decimals for scale 100 and one otherwise;
 -- `0.0` for a zero `den`. u128, so `num * scale` cannot overflow for any u64
 -- figure scaled up first (a byte count, or used bytes times 100).
 decimal : u128 -> u128 -> u128 -> String
 decimal num den scale =
-  r = ((num * scale + den / 2).checked_div den).unwrap_or 0
+  r     = ((num * scale + den / 2).checked_div den).unwrap_or 0
   whole = r / scale
-  frac = r % scale
-  | scale == 100 =
-    "#{whole}.#{frac:02}"
-  | _ =
-    "#{whole}.#{frac}"
+  frac  = r % scale
+  | scale == 100 = "{whole}.{frac | 02}"
+  | _            = "{whole}.{frac}"
 
 -- A byte count for humans: `1.28 GiB`, `3.0 MiB`, `512 B`.
-export format_bytes : u64 -> String
+pub format_bytes : u64 -> String
 format_bytes bytes
-  | bytes >= GIB = "#{decimal (u128::from bytes) (u128::from GIB) 100} GiB"
-  | bytes >= MIB = "#{decimal (u128::from bytes) (u128::from MIB) 10} MiB"
-  | bytes >= KIB = "#{decimal (u128::from bytes) (u128::from KIB) 10} KiB"
-  | _            = "#{bytes} B"
+  | bytes >= GIB = "{decimal (u128::from bytes) (u128::from GIB) 100} GiB"
+  | bytes >= MIB = "{decimal (u128::from bytes) (u128::from MIB) 10} MiB"
+  | bytes >= KIB = "{decimal (u128::from bytes) (u128::from KIB) 10} KiB"
+  | _            = "{bytes} B"
 
 -- Whether `used` has reached the threshold share of `total`. A zero total is a
 -- broken reading, not an idle machine, so it is an error the daemon exits on.
-export threshold_exceeded : u64 -> u64 -> Result<bool, String>
+pub threshold_exceeded : u64 -> u64 -> Result bool String
 threshold_exceeded used total
   | total == 0 = Err $ "Total memory is 0, cannot calculate usage percentage".to_string ()
   | _          = Ok $ u128::from used * 100 >= u128::from total * u128::from MEMORY_THRESHOLD_PERCENT
 
 -- The process to kill: the largest RSS among those `uid` owns. Processes of
 -- other users, root included, are never candidates.
-export pick_victim : Vec<ProcessInfo> -> u32 -> Option<ProcessInfo>
+pub pick_victim : Vec ProcessInfo -> u32 -> Option ProcessInfo
 pick_victim processes uid = (processes.into_iter ().filter (\p -> p.uid == uid)).max_by_key (\p -> p.memory)
 
 -- `cmdline` cut to `max_chars` characters, the last three of them `...`.
-export truncate_cmdline : &str -> usize -> String
+pub truncate_cmdline : &str -> usize -> String
 truncate_cmdline cmdline max_chars =
-  | cmdline.chars ().count () <= max_chars =
-    cmdline.to_string ()
-  | _ =
+  | cmdline.chars ().count () <= max_chars = cmdline.to_string ()
+  | _                                      =
     head = (cmdline.chars ().take (max_chars.saturating_sub 3)).collect () : String
-    "#{head}..."
+    "{head}..."
 
 -- The journal's form of a victim's command line.
 shown_cmdline : &ProcessInfo -> String
 shown_cmdline p =
-  | p.cmdline.is_empty () =
-    "(no cmdline)".to_string ()
-  | _ =
-    truncate_cmdline (&p.cmdline) CMDLINE_LOG_CHARS
+  | p.cmdline.is_empty () = "(no cmdline)".to_string ()
+  | _                     = truncate_cmdline (&p.cmdline) CMDLINE_LOG_CHARS
 
-export exceeded_line : u64 -> u64 -> String
+pub exceeded_line : u64 -> u64 -> String
 exceeded_line used total =
   usage = decimal (u128::from used * 100) (u128::from total) 10
-  "Memory threshold exceeded (#{MEMORY_THRESHOLD_PERCENT}%): used=#{format_bytes used} / total=#{format_bytes total} (#{usage}%)"
+  "Memory threshold exceeded ({MEMORY_THRESHOLD_PERCENT}%): used={format_bytes used} / total={format_bytes total} ({usage}%)"
 
-export killed_line : &ProcessInfo -> String
+pub killed_line : &ProcessInfo -> String
 killed_line p =
-  rss = format_bytes p.memory
+  rss     = format_bytes p.memory
   cmdline = shown_cmdline p
-  "Killed process name=#{p.name} pid=#{p.pid} rss=#{rss} cmdline=#{cmdline}"
+  "Killed process name={p.name} pid={p.pid} rss={rss} cmdline={cmdline}"
 
-export kill_failed_line : &ProcessInfo -> &str -> String
+pub kill_failed_line : &ProcessInfo -> &str -> String
 kill_failed_line p e =
   rss = format_bytes p.memory
-  "Failed to kill pid=#{p.pid} name=#{p.name} rss=#{rss}: #{e}"
+  "Failed to kill pid={p.pid} name={p.name} rss={rss}: {e}"
 
-export const NO_VICTIM_LINE : &str = "Memory threshold exceeded but no killable process found"
+pub const NO_VICTIM_LINE : &str = "Memory threshold exceeded but no killable process found"
 
 -- What the journal says about one check: nothing when idle; otherwise the
 -- exceeded line, then the outcome.
-export journal : &Tick -> Vec<Line>
+pub journal : &Tick -> Vec Line
 journal tick =
-  | tick is Idle = Vec::new ()
-  | tick is NoVictim r = [Info (exceeded_line r.used r.total), Warn $ NO_VICTIM_LINE.to_string ()].to_vec ()
-  | tick is Killed r p = [Info (exceeded_line r.used r.total), Info $ killed_line p].to_vec ()
+  | tick is Idle             = Vec::new ()
+  | tick is NoVictim r       = [Info (exceeded_line r.used r.total), Warn $ NO_VICTIM_LINE.to_string ()].to_vec ()
+  | tick is Killed r p       = [Info (exceeded_line r.used r.total), Info $ killed_line p].to_vec ()
   | tick is KillFailed r p e = [Info (exceeded_line r.used r.total), Warn $ kill_failed_line p e].to_vec ()
 
-#[cfg(test)]
+@cfg test
 proc : u32 -> u32 -> u64 -> ProcessInfo
 proc pid uid memory = ProcessInfo {
   pid,
@@ -250,7 +243,7 @@ test "a kill is logged after the exceeded line"
     used = 95,
     total = 100,
   }
-  p = proc 42 1000 (2 * GIB)
+  p = proc 42 1000 $ 2 * GIB
   assert! \-> journal (&Killed r (p.clone ())) == [Info (exceeded_line 95 100), Info $ killed_line $ &p].to_vec ()
 
 test "a failed kill and a missing victim are warnings"
