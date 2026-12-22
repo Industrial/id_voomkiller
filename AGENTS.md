@@ -47,6 +47,10 @@ devenv test                 # both: the CI gate
 
 ## Releases
 
-A GitHub Release `vX.Y.Z` is a release; `Cargo.toml`'s version must equal it for
-`publish.yml` to publish to crates.io. Flake consumers pin the tag
-(`github:Industrial/id_voomkiller/vX.Y.Z`), and equilibrium moves that pin.
+A tag `vX.Y.Z` is a release. equilibrium cuts them: after its own work merges, it
+opens a release pull request (`chore(release): vX.Y.Z`: Cargo.toml's version,
+Cargo.lock, CHANGELOG.md), and once that merges it pushes the tag. `publish.yml`
+then checks the tag against Cargo.toml's version, creates the GitHub Release,
+attaches the binary, .crate and SBOM, and publishes to crates.io. Tags are not
+signed. Flake consumers pin the tag (`github:Industrial/id_voomkiller/vX.Y.Z`), and
+equilibrium moves that pin.

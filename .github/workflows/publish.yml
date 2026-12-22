@@ -1,10 +1,11 @@
 name: Publish
-# On a published GitHub Release vX.Y.Z (equilibrium's or a person's):
+# On a tag vX.Y.Z pushed to this repository (by equilibrium after its release pull
+# request merged, or by a person):
 #
-#   verify     the tag is annotated and signed by a key in .github/allowed_signers,
-#              and equals Cargo.toml's version (if not, nothing is published: an
-#              equilibrium release that did not bump the manifest,
-#              Industrial/equilibrium#13)
+#   verify     the tag equals Cargo.toml's version (equilibrium's release pull request
+#              writes it there before tagging, Industrial/equilibrium#13)
+#   release    the GitHub Release for the tag, notes from CHANGELOG.md's section for
+#              the version (else GitHub's generated notes); nothing if it exists
 #   build      the flake-built binary, built twice (reproducible), the .crate,
 #              a CycloneDX SBOM, and build provenance for the binary and the
 #              .crate (actions/attest-build-provenance); all attached to the release
@@ -13,10 +14,11 @@ name: Publish
 #              a token, because Trusted Publishing is configured on an existing
 #              crate; CARGO_REGISTRY_TOKEN is the fallback while it is set.
 #
+# Tags are not signed (owner, 2026-12-22): equilibrium tags its own release commits.
 # workflow_dispatch with dry_run runs everything but the upload to crates.io.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -31,41 +33,59 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-${{ github.event.release.tag_name || inputs.tag }}
+  group: publish-${{ github.ref_name || inputs.tag }}
   cancel-in-progress: false
 
 env:
-  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-    outputs:
-      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
-          fetch-depth: 0
-      - name: The tag is signed by an allowed key
-        run: |
-          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
-          test "$(git cat-file -t "$TAG")" = tag || { echo "::error::$TAG is a lightweight tag; releases need a signed annotated tag"; exit 1; }
-          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag "$TAG"
       - name: The tag is Cargo.toml's version
-        id: version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "v$version" = "$TAG" ]; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::$TAG is not Cargo.toml's version v$version"
+            exit 1
+          fi
+
+  release:
+    needs: verify
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: The GitHub Release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG is released already"; exit 0
+          fi
+          version="${TAG#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[?" v "(\\]| |$)" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md 2>/dev/null || true
+          if [ -s notes.md ]; then
+            gh release create "$TAG" --verify-tag --title "id_voomkiller $version" --notes-file notes.md --repo "$GITHUB_REPOSITORY"
           else
-            echo "::warning::$TAG is not Cargo.toml's version v$version: nothing is published (Industrial/equilibrium#13)"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
+            gh release create "$TAG" --verify-tag --title "id_voomkiller $version" --generate-notes --repo "$GITHUB_REPOSITORY"
           fi
 
   build:
-    needs: verify
-    if: needs.verify.outputs.publish == 'true'
+    needs: [verify, release]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.release.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,7 +127,7 @@ jobs:
 
   publish:
     needs: [verify, build]
-    if: needs.verify.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:
