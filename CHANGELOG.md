@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+### Fixes and other changes
+
+- ci: release from a tag push; no signed tags (#9) (6527822)
+- chore(deps): bump 2 dependencies to their latest releases (#8) (0ab756e)
+
 ## 0.1.2
 
 - The repository's `.envrc` loads devenv's direnvrc before `use devenv`, so

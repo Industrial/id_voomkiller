@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "id_voomkiller"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "id_effect",
  "id_effect_cli",
