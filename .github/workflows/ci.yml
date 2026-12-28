@@ -4,6 +4,8 @@ name: CI
 #   flake      nix flake check: the package with its tests, the NixOS VM test
 #   reproduce  the package built twice; any difference between the two fails
 #   gitleaks   no secrets anywhere in history
+#   coverage   devenv.nix `coverage`: cargo llvm-cov, then id_vcov check against
+#              coverage.toml (its minimum; there are no exclusions)
 on:
   push:
     branches: [main]
@@ -23,7 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - run: nix profile install nixpkgs#devenv
+      # The nixpkgs of flake.lock, not whatever the registry says today: that one may
+      # have to build devenv, and may fail to.
+      - run: nix profile install --inputs-from . nixpkgs#devenv
       - run: devenv shell -- check
 
   flake:
@@ -60,3 +64,11 @@ jobs:
           fetch-depth: 0
       - uses: cachix/install-nix-action@v31
       - run: nix run nixpkgs#gitleaks -- git --redact --no-banner .
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix profile install --inputs-from . nixpkgs#devenv
+      - run: devenv shell -- coverage

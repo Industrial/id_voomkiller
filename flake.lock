@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "id_vcov": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798488078,
+        "narHash": "sha256-CCaYjjYGnBAKZdKOFoX4NGnEEIsXJuPXfCFyuUI7nKU=",
+        "owner": "Industrial",
+        "repo": "id_vcov",
+        "rev": "ca03d8c4b3cdc1834dcd78dc3304d576a3e45fa6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v0.1.0",
+        "repo": "id_vcov",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797460341,
@@ -18,6 +39,7 @@
     },
     "root": {
       "inputs": {
+        "id_vcov": "id_vcov",
         "nixpkgs": "nixpkgs"
       }
     }
