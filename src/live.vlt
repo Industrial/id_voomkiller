@@ -4,7 +4,9 @@
 -- code (0 success, 1 typed failure, 101 defect, 130 interrupted).
 --
 -- This is the only file that touches the machine. Its tests run against the
--- real machine; every decision is tested against fakes in `daemon.vlt`.
+-- real machine, except kill(1)'s outcomes, which are made up (`outcome`); every
+-- decision is tested against fakes in `daemon.vlt`, and the binary as a whole
+-- in `tests/vlt/binary.vlt`.
 
 import std::os::unix::fs::MetadataExt
 import std::process::ExitCode
@@ -12,6 +14,10 @@ import std::sync::{Arc, Mutex, PoisonError}
 
 @cfg test
 import id_effect::Exit
+@cfg test
+import id_effect::{Need, assert_exit_success, expect_exit_failure, need, run_test}
+@cfg test
+import std::os::unix::process::ExitStatusExt
 import id_effect::{Effect, HNil, Layer, Never, fail, succeed, suspend, sync}
 import id_effect_cli::{RunMainConfig, run_main}
 import sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind}
@@ -106,8 +112,11 @@ instance Killer LiveKiller
   kill it pid = suspend $ move \-> killed pid
 
 killed : u32 -> Effect () KillError
-killed pid =
-  output = (((std::process::Command::new "kill").arg "-9").arg (pid.to_string ())).output ()
+killed pid = outcome $ (((std::process::Command::new "kill").arg "-9").arg (pid.to_string ())).output ()
+
+-- What one run of kill(1) came to: done, refused (its stderr), or not run at all.
+outcome : Result std::process::Output std::io::Error -> Effect () KillError
+outcome output =
   | output is Err e  = fail (KillError {
     reason = format! \-> "Failed to execute kill command: {e}",
   })
@@ -200,3 +209,49 @@ test "the live process table sees this process"
 test "killing a pid that does not exist fails"
   exit = (LiveKiller.kill 999999999).block_on ()
   assert! \-> matches!(exit, id_effect::Exit::Failure(_))
+
+-- kill(1)'s outcomes, made up: the run that cannot happen on a working host
+-- (no kill binary) and the two it can end in.
+
+@cfg test
+exited : i32 -> &str -> std::process::Output
+exited code stderr = std::process::Output {
+  status = std::process::ExitStatus::from_raw $ code * 256,
+  stdout = Vec::new (),
+  stderr = stderr.as_bytes ().to_vec (),
+}
+
+test "a kill(1) that cannot run is a kill failure that says why"
+  e = expect_exit_failure $ run_test $ outcome (Err $ std::io::Error::other "No such file or directory")
+  assert_eq! \-> e.reason \-> "Failed to execute kill command: No such file or directory"
+
+test "a kill(1) that exits 0 is a kill"
+  exit = run_test $ outcome (Ok $ exited 0 "")
+  assert_exit_success (&exit) (&UNIT)
+
+test "a kill(1) that refuses fails with its stderr"
+  e = expect_exit_failure $ run_test $ outcome (Ok $ exited 1 "kill: (9) - Operation not permitted\n")
+  assert_eq! \-> e.reason \-> "kill: (9) - Operation not permitted\n"
+
+test "the std journal takes both kinds of line"
+  lines = [Line::Info ("an info line".to_string ()), Line::Warn ("a warning line".to_string ())].to_vec ()
+  exit  = run_test $ StdJournal.write lines
+  assert_exit_success (&exit) (&UNIT)
+
+test "without an owner there is no live environment"
+  e = expect_exit_failure $ run_test $ (built (Err $ DaemonError::OwnerUnknown ("gone".to_string ()))).map (\_ -> UNIT)
+  assert_eq! \-> e \-> DaemonError::OwnerUnknown ("gone".to_string ())
+
+@cfg test
+owner_uid : Effect u32 DaemonError DaemonEnv
+owner_uid =
+  owner : Need Owner = need ()
+  owner.map (\o -> o.uid)
+
+test "the live environment is built for the owner it is given"
+  exit = run_test $ (built $ Ok 4242).flat_map (\e -> (owner_uid ()).provide_all e)
+  assert_exit_success (&exit) (&4242)
+
+test "the live layer builds the environment for this process's owner"
+  exit = run_test $ (layer ()).build ()
+  assert! \-> matches!(exit, Exit::Success(_))
