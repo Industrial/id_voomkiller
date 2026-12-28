@@ -10,10 +10,12 @@ homepage = "https://github.com/Industrial/id_voomkiller"
 readme = "README.md"
 keywords = ["oom", "memory", "daemon", "linux", "voltaic"]
 categories = ["command-line-utilities", "os::linux-apis"]
-# The crate is the Rust and Voltaic sources; the Nix and devenv files are for
+# The crate is the Rust and Voltaic sources and tests (build.rs compiles
+# tests/vlt); the Nix and devenv files are for
 # the repository, not for crates.io.
 include = [
   "src/**",
+  "tests/**",
   "build.rs",
   "Cargo.toml",
   "Cargo.lock",

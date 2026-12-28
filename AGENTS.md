@@ -14,7 +14,9 @@ part of a set of `id_v*` tools kept on each other's latest releases by
 | `src/daemon.vlt` | The check and its schedule, as effects; tested against fakes |
 | `src/live.vlt` | The real machine (sysinfo, /proc, kill(1)) and `run_main`; the only file that touches it |
 | `src/lib.rs`, `src/main.rs` | `include!`s of the generated Rust, and the entry point |
-| `build.rs` | Compiles `src/*.vlt` into `OUT_DIR` with `voltaic-driver` |
+| `tests/vlt/binary.vlt`, `tests/suite.rs` | The binary itself, run until interrupted (exit 130); `suite.rs` `include!`s it |
+| `build.rs` | Compiles `src/*.vlt` into `OUT_DIR` and `tests/vlt/*.vlt` into `OUT_DIR/tests` with `voltaic-driver` |
+| `coverage.toml` | `min = N`, the coverage gate's minimum; nothing else is allowed in it |
 | `nix/package.nix` | The package, from `Cargo.lock` alone (no generated Cargo.nix) |
 | `nix/module.nix` | `services.id_voomkiller`: unit `oomkiller.service` and its hardening |
 | `nix/test.nix` | NixOS VM test: runs as its user, kills that user's hog past 90% |

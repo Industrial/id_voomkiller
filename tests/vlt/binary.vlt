@@ -1,0 +1,46 @@
+-- The binary as a host runs it: `main`, `start`, the live layer and the daemon,
+-- on this machine, until it is interrupted, when run_main exits 130.
+--
+-- Like the real unit it acts if memory use is past 90% while it runs, which is
+-- what the host's own oomkiller would do at that moment.
+
+import std::process::{Command, Stdio}
+import std::time::Duration
+
+import id_effect::{Effect, Exit, Schedule, fail, succeed}
+
+const OOMKILLER : &str = env! \-> "CARGO_BIN_EXE_oomkiller"
+
+-- SIGINT is signal 2: bit 1 of a /proc signal mask.
+const SIGINT_BIT : u64 = 2
+
+const UNIT : () = ()
+
+-- Whether `pid` has a SIGINT handler: SigCgt in /proc/<pid>/status.
+catches_sigint : u32 -> bool
+catches_sigint pid =
+  status = (std::fs::read_to_string $ format! \-> "/proc/{pid}/status").unwrap_or_default ()
+  mask   = (status.lines ()).find_map (\l -> l.strip_prefix "SigCgt:")
+  bits   = (mask.and_then (\m -> (u64::from_str_radix (m.trim ()) 16).ok ())).unwrap_or 0
+  (bits & SIGINT_BIT) != 0
+
+-- Done once `pid` catches SIGINT. Before that, an interrupt would end it
+-- without run_main's exit code, so the test waits for it.
+handler : u32 -> Effect () String
+handler pid =
+  | catches_sigint pid = succeed UNIT
+  | _                  = fail $ "no SIGINT handler yet".to_string ()
+
+test "the binary runs until interrupted, then exits 130"
+  mut child = (((Command::new OOMKILLER).stdout (Stdio::null ())).stderr (Stdio::piped ())).spawn ().expect "oomkiller starts"
+  pid       = child.id ()
+  schedule  = (Schedule::spaced $ Duration::from_millis 10).intersect (Schedule::recurs 1000)
+  ready     = (Effect::retry (move \-> handler pid) schedule).block_on ()
+  | !matches!(ready, Exit::Success(_)) =
+    _killed = child.kill ()
+    panic! \-> "oomkiller never installed its SIGINT handler"
+  sent = (((Command::new "kill").arg "-INT").arg (pid.to_string ())).status ().expect "kill runs"
+  assert! \-> sent.success ()
+  out = child.wait_with_output ().expect "oomkiller exits"
+  assert_eq! \-> out.status.code () \-> Some 130
+  assert! \-> (String::from_utf8_lossy $ &out.stderr).contains "interrupted"
