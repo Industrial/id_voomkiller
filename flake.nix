@@ -10,7 +10,7 @@
   # this input's pin from flake.lock. It is here, tag-pinned, so equilibrium
   # moves it like any other id_v* pin; the outputs below never use it.
   inputs.id_vcov = {
-    url = "github:Industrial/id_vcov/v0.1.0";
+    url = "github:Industrial/id_vcov/v0.1.1";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
