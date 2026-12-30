@@ -53,6 +53,17 @@ TOKIO_WORKER_THREADS=1 RAYON_NUM_THREADS=1 MALLOC_ARENA_MAX=2 oomkiller
 
 The variables keep it at a few threads and a few MB; the NixOS module sets them.
 
+## Command line
+
+```sh
+oomkiller             # the daemon: what the unit runs
+oomkiller status      # print threshold and current memory use once (also --check); changes nothing
+oomkiller --version
+oomkiller --help
+```
+
+Any other argument exits 2 with the usage on stderr and starts nothing.
+
 ## Development
 
 [devenv](https://devenv.sh): `devenv shell`, then `check` (fmt, clippy, tests,

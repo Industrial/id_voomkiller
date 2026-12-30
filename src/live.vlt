@@ -22,7 +22,8 @@ import id_effect::{Effect, HNil, Layer, Never, fail, succeed, suspend, sync}
 import id_effect_cli::{RunMainConfig, run_main}
 import sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind}
 
-import crate::daemon::daemon
+import crate::cli::{Command, USAGE, parse_args}
+import crate::daemon::{daemon, status}
 import crate::policy::{Line, ProcessInfo, Reading}
 import crate::ports::{DaemonEnv, DaemonError, Journal, Kill, KillError, Killer, Log, Memory, MemoryProbe, Owner, ProcessTable, Processes, env}
 
@@ -175,9 +176,40 @@ built uid =
 pub layer : Layer DaemonEnv DaemonError
 layer = Layer::effect crate::live::live_env
 
--- The program: the daemon on the live environment, run by run_main.
+pub const VERSION : &str = env! \-> "CARGO_PKG_VERSION"
+
+-- Exit status for a command line the binary does not take.
+pub const USAGE_ERROR : u8 = 2
+
+-- The program, by its command line: the daemon (no arguments) or `status` on
+-- the live environment, run by run_main; help and version printed; anything
+-- else refused with the usage, before any environment is built (#17).
 pub start : ExitCode
-start = run_main ((daemon ()).provide_layer (layer ())) HNil (RunMainConfig::minimal ())
+start =
+  args = (((std::env::args_os ()).skip 1).map (\a -> a.to_string_lossy ().into_owned ())).collect () : Vec String
+  dispatch $ parse_args (&args)
+
+dispatch : Result Command String -> ExitCode
+dispatch parsed =
+  | parsed is Ok command = run command
+  | parsed is Err why    = refused why
+
+run : Command -> ExitCode
+run command =
+  | command is Command::Watch   = run_main ((daemon ()).provide_layer (layer ())) HNil (RunMainConfig::minimal ())
+  | command is Command::Status  = run_main ((status ()).provide_layer (layer ())) HNil (RunMainConfig::minimal ())
+  | command is Command::Help    = said (USAGE.to_string ()) ExitCode::SUCCESS
+  | command is Command::Version = said "oomkiller {VERSION}" ExitCode::SUCCESS
+
+said : String -> ExitCode -> ExitCode
+said text code =
+  println! \-> "{text}"
+  code
+
+refused : String -> ExitCode
+refused why =
+  eprintln! \-> "oomkiller: {why}\n{USAGE}"
+  ExitCode::from USAGE_ERROR
 
 test "this process belongs to this daemon's uid"
   assert! \-> proc_uid (std::process::id ()) == (current_uid ()).ok ()

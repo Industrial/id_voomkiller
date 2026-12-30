@@ -108,6 +108,20 @@ kill_failed_line p e =
   rss = format_bytes p.memory
   "Failed to kill pid={p.pid} name={p.name} rss={rss}: {e}"
 
+yes_no : bool -> &'static str
+yes_no b
+  | b = "yes"
+  | _ = "no"
+
+-- What `oomkiller status` prints: the threshold, the use, and whether the
+-- daemon would act on this reading. A zero total reads as not exceeded here;
+-- the status command refuses such a reading before it gets this far.
+pub status_line : Reading -> String
+status_line r =
+  usage    = decimal (u128::from r.used * 100) (u128::from r.total) 10
+  exceeded = yes_no $ (threshold_exceeded r.used r.total).unwrap_or false
+  "threshold={MEMORY_THRESHOLD_PERCENT}% used={format_bytes r.used} total={format_bytes r.total} usage={usage}% exceeded={exceeded}"
+
 pub const NO_VICTIM_LINE : &str = "Memory threshold exceeded but no killable process found"
 
 -- What the journal says about one check: nothing when idle; otherwise the
@@ -234,6 +248,20 @@ test "the kill-failure line carries the error"
 
 test "the exceeded line survives a zero total"
   assert! \-> exceeded_line 0 0 == "Memory threshold exceeded (90%): used=0 B / total=0 B (0.0%)"
+
+test "the status line names threshold, use and the verdict"
+  assert! \-> status_line (Reading {
+    used = 934 * MIB,
+    total = 1000 * MIB,
+  }) == "threshold=90% used=934.0 MiB total=1000.0 MiB usage=93.4% exceeded=yes"
+  assert! \-> status_line (Reading {
+    used = 5 * GIB,
+    total = 64 * GIB,
+  }) == "threshold=90% used=5.00 GiB total=64.00 GiB usage=7.8% exceeded=no"
+  assert! \-> status_line (Reading {
+    used = 0,
+    total = 0,
+  }) == "threshold=90% used=0 B total=0 B usage=0.0% exceeded=no"
 
 test "an idle check writes nothing"
   assert! \-> journal (&Idle) == Vec::new ()

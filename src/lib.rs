@@ -2,6 +2,7 @@
 //! system memory use reaches 90%.
 //!
 //! The source is Voltaic on id_effect:
+//! - `src/cli.vlt`: the command line, parsed.
 //! - `src/policy.vlt`: the pure decisions.
 //! - `src/ports.vlt`: the capabilities, error and environment.
 //! - `src/daemon.vlt`: the check and its Schedule, as effects.
@@ -11,6 +12,10 @@
 
 pub mod policy {
     include!(concat!(env!("OUT_DIR"), "/policy.rs"));
+}
+
+pub mod cli {
+    include!(concat!(env!("OUT_DIR"), "/cli.rs"));
 }
 
 pub mod ports {
