@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.5
+
+### Fixes and other changes
+
+- fix(cli): --help, --version and a read-only status; refuse unknown arguments (#17) (#20) (0e66b25).
+  `oomkiller` with no arguments is the daemon, as before. `--help`/`-h` and `--version`/`-V` print
+  and exit 0. `status` (also `--check`) prints the threshold and current memory use once and
+  changes nothing. Any other argument exits 2 with the usage and starts no watcher.
+- chore(deps): bump 3 dependencies to their latest releases (#19) (d1a18de)
+- test: cover live.vlt and the binary; raise the coverage gate to 95 (#15) (434e7fe)
+- ci: gate .vlt line coverage with id_vcov at the 85% baseline (#14) (0596215)
+
 ## 0.1.4
 
 ### Fixes and other changes
