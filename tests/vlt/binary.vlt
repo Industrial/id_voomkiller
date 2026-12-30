@@ -44,3 +44,53 @@ test "the binary runs until interrupted, then exits 130"
   out = child.wait_with_output ().expect "oomkiller exits"
   assert_eq! \-> out.status.code () \-> Some 130
   assert! \-> (String::from_utf8_lossy $ &out.stderr).contains "interrupted"
+
+-- Every command line that is not the daemon returns at once: none of these
+-- runs is waited on past its own exit, so a watcher started by mistake hangs
+-- the test instead of passing it (#17).
+
+const VERSION : &str = env! \-> "CARGO_PKG_VERSION"
+
+run : &[&str] -> std::process::Output
+run args =
+  mut c = Command::new OOMKILLER
+  c.args args
+  (c.output ()).expect "oomkiller runs"
+
+out : &std::process::Output -> String
+out o = (String::from_utf8_lossy (&o.stdout)).into_owned ()
+
+err : &std::process::Output -> String
+err o = (String::from_utf8_lossy (&o.stderr)).into_owned ()
+
+test "--help prints the usage and exits 0"
+  h = run (&["--help"])
+  assert_eq! \-> h.status.code () \-> Some 0
+  assert! \-> (out (&h)).starts_with "usage: oomkiller" \-> "{out (&h)}"
+  assert_eq! \-> err (&h) \-> ""
+  short = run (&["-h"])
+  assert_eq! \-> out (&short) \-> out (&h)
+
+test "--version says the crate's version and exits 0"
+  v = run (&["--version"])
+  assert_eq! \-> v.status.code () \-> Some 0
+  assert_eq! \-> out (&v) \-> format! \-> "oomkiller {VERSION}\n"
+
+test "status prints the threshold and the use once, and exits 0"
+  s = run (&["status"])
+  assert_eq! \-> s.status.code () \-> Some 0
+  assert! \-> (out (&s)).starts_with "threshold=90% used=" \-> "{out (&s)}"
+  assert_eq! \-> (out (&s)).lines ().count () \-> 1
+  c = run (&["--check"])
+  assert_eq! \-> c.status.code () \-> Some 0
+  assert! \-> (out (&c)).starts_with "threshold=90% used=" \-> "{out (&c)}"
+
+test "an unknown flag or command exits 2 with the usage on stderr"
+  bad = run (&["--loud"])
+  assert_eq! \-> bad.status.code () \-> Some 2
+  assert_eq! \-> out (&bad) \-> ""
+  assert! \-> (err (&bad)).starts_with "oomkiller: no option named --loud\nusage: oomkiller" \-> "{err (&bad)}"
+  two = run (&["status", "--help"])
+  assert_eq! \-> two.status.code () \-> Some 2
+  word = run (&["watch"])
+  assert_eq! \-> word.status.code () \-> Some 2

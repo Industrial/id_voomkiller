@@ -63,5 +63,14 @@ self: {
         machine.succeed("systemctl is-active oomkiller.service")
         machine.succeed("test \"$(ps -o nlwp= -C oomkiller)\" -le 4")
         machine.succeed("test \"$(ps -o rss= -C oomkiller)\" -lt 30000")
+
+    with subtest("help, version and status return at once and start no second watcher (#17)"):
+        exe = machine.succeed("readlink -f /proc/$(pgrep -x oomkiller)/exe").strip()
+        machine.succeed(f"su alice -s /bin/sh -c '{exe} --help' | grep -q 'usage: oomkiller'")
+        machine.succeed(f"su alice -s /bin/sh -c '{exe} --version' | grep -q '^oomkiller '")
+        machine.succeed(f"su alice -s /bin/sh -c '{exe} status' | grep -q '^threshold=90% used='")
+        # The driver runs commands under errexit: catch the status, then test it.
+        machine.succeed(f"rc=0; su alice -s /bin/sh -c '{exe} --bogus' 2>/dev/null || rc=$?; test $rc -eq 2")
+        machine.succeed("test \"$(pgrep -c -x oomkiller)\" -eq 1")
   '';
 }

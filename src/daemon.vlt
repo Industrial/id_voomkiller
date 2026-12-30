@@ -7,7 +7,7 @@ import std::time::Duration
 
 import id_effect::{Effect, Need, Schedule, fail, need, succeed}
 
-import crate::policy::{Line, ProcessInfo, Reading, Tick, journal, pick_victim, threshold_exceeded}
+import crate::policy::{Line, ProcessInfo, Reading, Tick, journal, pick_victim, status_line, threshold_exceeded}
 import crate::ports::{DaemonEnv, DaemonError, Kill, Log, Memory, Owner, Processes}
 
 -- `do` over Effect: one class and one instance, which `candidates`, `tick`,
@@ -95,6 +95,15 @@ fail_loudly e =
   do
     write $ [line].to_vec ()
     fail e
+
+-- `oomkiller status`: one reading, journalled as a status line. It walks no
+-- process table and kills nothing. An unusable reading fails, as the daemon
+-- would.
+pub status : Effect () DaemonError DaemonEnv
+status = do
+  r <- reading ()
+  | threshold_exceeded r.used r.total is Err e = fail $ DaemonError::MemoryUnreadable e
+  | _                                          = write $ [Line::Info (status_line r)].to_vec ()
 
 -- The daemon: a check every INTERVAL_SECS, forever, until one fails.
 pub daemon : Effect u64 DaemonError DaemonEnv
@@ -273,6 +282,22 @@ test "the schedule repeats the check on virtual time"
   exit     = run_test $ (run_on schedule).provide_all (f.env.clone ())
   assert! \-> matches!(exit, Exit::Success(_))
   assert! \-> killed_of (&f) == [2, 2, 2].to_vec ()
+
+test "status journals one line and kills nothing, even past the threshold"
+  f    = fakes (full ()) (crowd ()) false
+  exit = run_test $ (status ()).provide_all (f.env.clone ())
+  assert! \-> matches!(exit, Exit::Success(_))
+  assert! \-> killed_of (&f) == Vec::new ()
+  assert! \-> lines_of (&f) == [Line::Info (status_line (full ()))].to_vec ()
+
+test "status fails on an unusable reading"
+  f = fakes (Reading {
+    used = 0,
+    total = 0,
+  }) (crowd ()) false
+  e = expect_exit_failure $ run_test $ (status ()).provide_all (f.env.clone ())
+  assert! \-> matches!(e, DaemonError::MemoryUnreadable(_))
+  assert! \-> lines_of (&f) == Vec::new ()
 
 test "the daemon stops, journalled, at the first unusable reading"
   f = fakes (Reading {

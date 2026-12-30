@@ -9,6 +9,7 @@ part of a set of `id_v*` tools kept on each other's latest releases by
 
 | Path | What |
 |------|------|
+| `src/cli.vlt` | The command line: no arguments is the daemon; `status`, `--help`, `--version`; anything else exits 2 |
 | `src/policy.vlt` | Pure decisions: the threshold, the victim, the log lines |
 | `src/ports.vlt` | Capabilities, errors, the environment |
 | `src/daemon.vlt` | The check and its schedule, as effects; tested against fakes |
