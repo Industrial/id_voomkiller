@@ -84,6 +84,11 @@ in {
   env = {
     LLVM_COV = "${llvm}/bin/llvm-cov";
     LLVM_PROFDATA = "${llvm}/bin/llvm-profdata";
+    # moon looks up changed files in CI (base: GITHUB_BASE_REF), and on the shallow clone
+    # actions/checkout makes, `main` is not there: `git diff main HEAD` fails and so does
+    # every gate. No gate runs `--affected`, and `moon run repo:<gate>` runs its target
+    # whatever changed, so compare HEAD with itself.
+    MOON_BASE = "HEAD";
   };
 
   # Each script runs the moon task of its name; the commands are in moon.yml.
