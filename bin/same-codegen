@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# bin/same-codegen [BASE]: whether the Rust that src/*.vlt generates is the same, test code left
+# out, at BASE (default origin/main) and in the work tree. Exit 0: the same; 1: it differs (the
+# diff is printed); 2: usage or a tool missing.
+#
+# What it proves: a formatting commit (`voltaic fmt`), moving tests out of src into spec/, or
+# adding doc comments changed nothing the program does. Both trees are compiled with the
+# `voltaic` on PATH (devenv.nix pins it), then normalised before the diff:
+#   - comments and doc comments (`//`, `///`, `//!`) and blank lines dropped;
+#   - every `#[cfg(test)]` item dropped: test modules, test-only fns, imports and data.
+# spec/, tests/ and changes/ are test code and never compiled here.
+#
+#   bin/same-codegen              against origin/main
+#   bin/same-codegen HEAD~1       against the commit before
+set -euo pipefail
+
+base=${1:-origin/main}
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+if ! command -v voltaic >/dev/null; then
+    echo "same-codegen: voltaic is not on PATH (devenv shell -- bin/same-codegen)" >&2
+    exit 2
+fi
+if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+    echo "same-codegen: no commit named $base" >&2
+    exit 2
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/same-codegen.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# Comments, blank lines and #[cfg(test)] items out. The generated Rust is rustfmt'd, so an item
+# is its attribute lines (`#[cfg(test)]` among them, anywhere), then lines up to the one where
+# its braces balance (or a `;` line). Attribute lines are held until the item shows whether
+# it is test code.
+normalise() {
+    awk '
+        function braces(s,   t, o, c) { t = s; o = gsub(/\{/, "", t); t = s; c = gsub(/\}/, "", t); return o - c }
+        skipping == 1 && depth == 0 && $0 ~ /^[ \t]*#\[/ { next }
+        skipping == 1 {
+            depth += braces($0)
+            if (depth <= 0 && ($0 ~ /[};][ \t]*$/)) skipping = 0
+            next
+        }
+        $0 ~ /^[ \t]*#\[cfg\(test\)\][ \t]*$/ { held = ""; skipping = 1; depth = 0; next }
+        $0 ~ /^[ \t]*#\[/ { held = held $0 "\n"; next }
+        $0 ~ /^[ \t]*\/\// { next }
+        $0 ~ /^[ \t]*$/ { next }
+        { printf "%s", held; held = ""; print }
+    '
+}
+
+# The Rust of one tree's src/*.vlt, normalised, one file per module: $1/src in, $1/rs out.
+generate() {
+    local tree=$1
+    mkdir -p "$tree/rs" "$tree/gen"
+    voltaic gen "$tree/src" "$tree/gen" >/dev/null
+    for rs in "$tree/gen"/*.rs; do
+        [ -e "$rs" ] || continue
+        normalise <"$rs" >"$tree/rs/$(basename "$rs")"
+    done
+}
+
+mkdir -p "$work/base/src" "$work/head/src"
+if git cat-file -e "$base:src" 2>/dev/null; then
+    git archive "$base" src | tar -x -C "$work/base"
+fi
+find "$work/base/src" -mindepth 1 -not -name '*.vlt' -delete
+cp src/*.vlt "$work/head/src/"
+
+generate "$work/base"
+generate "$work/head"
+
+if diff -ru "$work/base/rs" "$work/head/rs" | sed "s|$work/||g"; then
+    echo "same-codegen: the same as $base ($(find "$work/head/rs" -name '*.rs' | wc -l) module(s), test code left out)"
+else
+    echo "same-codegen: the generated Rust differs from $base" >&2
+    exit 1
+fi
