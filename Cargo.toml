@@ -31,8 +31,8 @@ build = "build.rs"
 # default "compute" feature), so the build carries one sysinfo, not two.
 sysinfo = "0.33"
 # One id_effect version per build (types do not unify across versions): pinned exactly.
-id_effect = { version = "=0.14.0", default-features = false }
-id_effect_cli = { version = "=0.14.0", default-features = false }
+id_effect = { version = "=0.13.0", default-features = false }
+id_effect_cli = { version = "=0.13.0", default-features = false }
 
 # Voltaic as a library: build.rs compiles src/*.vlt to Rust. The published
 # crates ship their generated Rust, so no voltaic binary or bootstrap is needed.
