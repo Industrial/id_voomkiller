@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7
+
+### Fixes and other changes
+
+- fix(deps): back to id_effect 0.13.0 (#28) (3e76883)
+- docs: README sections, a doc comment on every public item, AGENTS.md and docs/ (#27) (f50677d)
+- style: voltaic fmt 3.1.0 on src, and bin/same-codegen (#26) (07007f9)
+
 ## 0.1.6
 
 ### Fixes and other changes
