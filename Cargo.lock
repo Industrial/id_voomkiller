@@ -403,11 +403,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_vbdd"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fee836f22e938fdc8631f89051f805fc7a0dee7b6caaf4d25821e762735f32fe"
+dependencies = [
+ "voltaic-diag",
+ "voltaic-driver",
+]
+
+[[package]]
 name = "id_voomkiller"
 version = "0.1.7"
 dependencies = [
  "id_effect",
  "id_effect_cli",
+ "id_vbdd",
  "sysinfo",
  "voltaic-diag",
  "voltaic-driver",

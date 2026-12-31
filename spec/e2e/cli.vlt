@@ -1,0 +1,181 @@
+-- The binary end to end, as a host runs it: `main`, `start`, the live layer and the daemon, on
+-- this machine. Compiled by build.rs into OUT_DIR/spec/e2e/cli.rs and run by tests/e2e.rs
+-- (`cargo test --test e2e`), where cargo names the built binary in CARGO_BIN_EXE_oomkiller.
+--
+-- Like the real unit, the daemon acts if memory use is past 90% while it runs, which is what
+-- the host's own oomkiller would do at that moment. Every command line that is not the daemon
+-- returns at once: none of those runs is waited on past its own exit, so a watcher started by
+-- mistake hangs the suite instead of passing it (#17).
+
+import std::process::{Command, Stdio}
+import std::time::Duration
+
+import id_effect::{Effect, Exit, Schedule, fail, succeed}
+
+import id_voomkiller::cli::USAGE
+
+const BIN : &str = env! \-> "CARGO_BIN_EXE_oomkiller"
+
+const VERSION : &str = env! \-> "CARGO_PKG_VERSION"
+
+-- SIGINT is signal 2: bit 1 of a /proc signal mask.
+const SIGINT_BIT : u64 = 2
+
+const UNIT : () = ()
+
+-- | What a run of the binary looks like from outside.
+@derive Debug Clone Default
+pub data W
+  -- | The arguments it is given.
+  pub args (Vec String)
+  -- | What it printed on stdout.
+  pub out String
+  -- | What it printed on stderr.
+  pub err String
+  -- | Its exit status (`None`: killed by a signal).
+  pub code (Option i32)
+  -- | The repository's README.md.
+  pub readme String
+
+-- The world with these arguments, given as one space-separated string.
+given_args : W -> &str -> W
+given_args w line = W {
+  args = (line.split_whitespace ().map (\s -> s.to_string ())).collect (),
+  ...w
+}
+
+-- The world once the binary has run to its own exit: the one step that calls the program.
+runs : W -> W
+runs w =
+  mut c = Command::new BIN
+  c.args (&w.args)
+  o = (c.output ()).expect "the binary runs"
+  W {
+    out = (String::from_utf8_lossy (&o.stdout)).into_owned (),
+    err = (String::from_utf8_lossy (&o.stderr)).into_owned (),
+    code = o.status.code (),
+    ...w
+  }
+
+-- Whether `pid` has a SIGINT handler: SigCgt in /proc/<pid>/status.
+catches_sigint : u32 -> bool
+catches_sigint pid =
+  status = (std::fs::read_to_string $ format! \-> "/proc/{pid}/status").unwrap_or_default ()
+  mask   = (status.lines ()).find_map (\l -> l.strip_prefix "SigCgt:")
+  bits   = (mask.and_then (\m -> (u64::from_str_radix (m.trim ()) 16).ok ())).unwrap_or 0
+  (bits & SIGINT_BIT) != 0
+
+-- Done once `pid` catches SIGINT. Before that, an interrupt would end it without run_main's
+-- exit code, so the scenario waits for it.
+handler : u32 -> Effect () String
+handler pid =
+  | catches_sigint pid = succeed UNIT
+  | _                  = fail $ "no SIGINT handler yet".to_string ()
+
+-- The daemon started with no arguments, sent SIGINT once it handles it, and waited on.
+interrupted : W -> W
+interrupted w =
+  mut child = (((Command::new BIN).stdout (Stdio::null ())).stderr (Stdio::piped ())).spawn ().expect "oomkiller starts"
+  pid       = child.id ()
+  schedule  = (Schedule::spaced $ Duration::from_millis 10).intersect (Schedule::recurs 1000)
+  ready     = (Effect::retry (move \-> handler pid) schedule).block_on ()
+  | !matches!(ready, Exit::Success(_)) =
+    _killed = child.kill ()
+    panic! \-> "oomkiller never installed its SIGINT handler"
+  _sent = (((Command::new "kill").arg "-INT").arg (pid.to_string ())).status ().expect "kill runs"
+  o = child.wait_with_output ().expect "oomkiller exits"
+  W {
+    err = (String::from_utf8_lossy (&o.stderr)).into_owned (),
+    code = o.status.code (),
+    ...w
+  }
+
+-- The README, as the repository has it.
+read_readme : W -> W
+read_readme w = W {
+  readme = (std::fs::read_to_string (concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"))).unwrap_or_default (),
+  ...w
+}
+
+-- The flags and commands `--help` names: every word of the usage that starts with `-`, and
+-- `status`, without the punctuation around them.
+named_in_help : &str -> Vec String
+named_in_help usage =
+  words = (usage.split_whitespace ().map bare).collect () : Vec String
+  (words.into_iter ().filter (\s -> s.starts_with '-' || s == "status")).collect ()
+
+-- A word of the usage without the punctuation around it: `--check)` is `--check`.
+bare : &str -> String
+bare word = (word.trim_matches (\c : char -> !(c.is_alphanumeric () || c == '-'))).to_string ()
+
+-- Those of `named` that `readme` does not contain.
+missing_from : &[String] -> &str -> Vec String
+missing_from named readme = (named.iter ().filter (\f -> !readme.contains (f.as_str ()))).cloned ().collect ()
+
+-- | The binary's scenarios.
+pub suite : Suite W
+suite = feature "e2e" "The binary, run as a host runs it" ([
+  rule "daemon" "with no arguments it is the daemon, until interrupted" ([
+    scenario "interrupted" "the daemon runs until SIGINT, then exits 130" ([
+      when "the daemon is started and interrupted once it handles SIGINT" interrupted,
+      then "it exits 130 and says it was interrupted" (\w -> all ([
+        eq w.code (Some 130),
+        contains (&w.err) "interrupted"
+      ]))
+    ]),
+  ]),
+  rule "help" "--help and -h print the usage and exit 0" ([
+    outline "usage" "both help flags print the usage" (["--help", "-h"]) (\flag -> [
+      having "the flag" (move \w -> given_args w flag),
+      when "the binary runs" runs,
+      then "the usage on stdout, nothing on stderr, exit 0" (\w -> all ([
+        eq (w.out.clone ()) (format! \-> "{USAGE}\n"),
+        contains (&w.out) "usage: oomkiller",
+        eq (w.err.as_str ()) "",
+        eq w.code (Some 0)
+      ]))
+    ]),
+    scenario "readme" "the README names every flag and command --help names" ([
+      having "the README" read_readme,
+      having "--help" (\w -> given_args w "--help"),
+      when "the binary runs" runs,
+      then "every one is in the README" (\w -> all ([
+        eq (missing_from (&named_in_help (&w.out)) (&w.readme)) (Vec::new ()),
+        is_true ((named_in_help (&w.out)).len () >= 6)
+      ]))
+    ]),
+  ]),
+  rule "version" "--version and -V say the crate's version" ([
+    outline "version" "both version flags print it and exit 0" (["--version", "-V"]) (\flag -> [
+      having "the flag" (move \w -> given_args w flag),
+      when "the binary runs" runs,
+      then "oomkiller and the version on stdout, exit 0" (\w -> all ([
+        eq (w.out.clone ()) (format! \-> "oomkiller {VERSION}\n"),
+        eq w.code (Some 0)
+      ]))
+    ]),
+  ]),
+  rule "status" "status and --check print one line and exit 0" ([
+    outline "once" "both print the threshold and the use once" (["status", "--check"]) (\command -> [
+      having "the command" (move \w -> given_args w command),
+      when "the binary runs" runs,
+      then "one status line on stdout, exit 0" (\w -> all ([
+        contains (&w.out) "threshold=90% used=",
+        is_true (w.out.starts_with "threshold=90% used="),
+        eq (w.out.lines ().count ()) 1,
+        eq w.code (Some 0)
+      ]))
+    ]),
+  ]),
+  rule "refused" "any other command line exits 2 with the reason and the usage on stderr" ([
+    outline "refused" "an unknown flag, an unknown word, or two arguments" ([("--loud", "oomkiller: no option named --loud\nusage: oomkiller"), ("watch", "oomkiller: no command named watch\nusage: oomkiller"), ("status --help", "oomkiller: one argument at most, not 2\nusage: oomkiller")]) (\row -> [
+      having "the command line" (move \w -> given_args w row.0),
+      when "the binary runs" runs,
+      then "nothing on stdout, the reason then the usage on stderr, exit 2" (move \w -> all ([
+        eq (w.out.as_str ()) "",
+        is_true (w.err.starts_with row.1),
+        eq w.code (Some 2)
+      ]))
+    ]),
+  ]),
+])

@@ -1,0 +1,171 @@
+-- live's scenarios: the real capabilities, on the real machine, except kill(1)'s outcomes, which
+-- cannot all happen on a working host and are made up (`outcome` takes the run as a value).
+-- Compiled inside src/live.vlt's module by `id_vbdd::module!(live)`, so the private capabilities
+-- are in reach.
+
+import std::os::unix::process::ExitStatusExt
+
+import id_effect::{Exit, Need, expect_exit_failure, need, run_test}
+
+import super::{Arc, DaemonEnv, DaemonError, Effect, Line, LiveKiller, LiveMemory, LiveTable, Mutex, Owner, StdJournal, System, UNIT, built, current_uid, layer, outcome, proc_uid}
+import crate::ports::{Journal, Killer, MemoryProbe, ProcessTable}
+
+-- | What a live scenario looks at: a pid, what the machine said about it, and what a
+-- | capability or kill(1)'s outcome came to.
+@derive Debug Clone Default
+pub data W
+  -- | A pid to ask about.
+  pub pid u32
+  -- | Its owner, as /proc says.
+  pub owner (Option u32)
+  -- | The daemon's own uid, as /proc/self says.
+  pub uid (Option u32)
+  -- | Total memory the live probe read.
+  pub total u64
+  -- | The pids the live process table listed.
+  pub pids (Vec u32)
+  -- | A run of kill(1), made up: its exit code and stderr, or why it could not run.
+  pub run (Option (Result (i32, String) String))
+  -- | What a capability or an outcome came to: done, or the reason it failed.
+  pub done (Option (Result () String))
+  -- | The owner of a built environment, or why it could not be built.
+  pub built_for (Option (Result u32 DaemonError))
+
+-- A finished process's output: exit `code`, this stderr.
+exited : i32 -> &str -> std::process::Output
+exited code stderr = std::process::Output {
+  status = std::process::ExitStatus::from_raw $ code * 256,
+  stdout = Vec::new (),
+  stderr = stderr.as_bytes ().to_vec (),
+}
+
+-- The made-up run of kill(1) the world holds, as `outcome` takes it.
+run_of : &W -> Result std::process::Output std::io::Error
+run_of w =
+  run = w.run.clone ()
+  | run is Some (Ok r)  = Ok $ exited r.0 (&r.1)
+  | run is Some (Err e) = Err $ std::io::Error::other e
+  | _                   = Ok $ exited 0 ""
+
+-- What a kill came to: done, or its reason.
+kill_result : Exit () super::KillError -> Result () String
+kill_result exit =
+  | exit is Exit::Success _ = Ok UNIT
+  | _                       = Err (expect_exit_failure exit).reason
+
+-- Whether an effect that cannot fail succeeded.
+succeeded : given <A> Exit A id_effect::Never -> Result () String
+succeeded exit =
+  | exit is Exit::Success _ = Ok UNIT
+  | _                       = Err "it did not succeed".to_string ()
+
+-- The uid of the environment `built` makes from `uid`, or why it could not.
+owner_of : Result u32 DaemonError -> Result u32 DaemonError
+owner_of uid =
+  exit = run_test $ (built uid).flat_map (\e -> (owner_uid ()).provide_all e)
+  | exit is Exit::Success n = Ok n
+  | _                       = Err $ expect_exit_failure exit
+
+-- The owner a built environment carries.
+owner_uid : Effect u32 DaemonError DaemonEnv
+owner_uid =
+  owner : Need Owner = need ()
+  owner.map (\o -> o.uid)
+
+-- The live memory probe's total.
+live_total : u64
+live_total =
+  exit = LiveMemory {
+    system = Arc::new $ Mutex::new $ System::new_all (),
+  }.read ().block_on ()
+  | exit is Exit::Success r = r.total
+  | _                       = 0
+
+-- The pids the live process table lists.
+live_pids : Vec u32
+live_pids =
+  exit = LiveTable {
+    system = Arc::new $ Mutex::new $ System::new_all (),
+  }.snapshot ().block_on ()
+  | exit is Exit::Success ps = (ps.iter ().map (\p -> p.pid)).collect ()
+  | _                        = Vec::new ()
+
+-- | live's scenarios.
+pub suite : Suite W
+suite = feature "live" "The real capabilities, on this machine" ([
+  rule "owner" "/proc names who owns a process" ([
+    scenario "self" "this process belongs to this daemon's uid" ([
+      having "this process's pid" (\w -> W { pid = std::process::id (), ...w }),
+      when "its owner and the daemon's uid are read" (\w -> W { owner = proc_uid w.pid, uid = (current_uid ()).ok (), ...w }),
+      then "they are the same uid" (\w -> all ([
+        some (&w.owner),
+        eq w.owner w.uid
+      ]))
+    ]),
+    scenario "gone" "a pid that does not exist has no owner" ([
+      having "a pid no process has" (\w -> W { pid = 999999999, ...w }),
+      when "its owner is read" (\w -> W { owner = proc_uid w.pid, ...w }),
+      then "there is none" (\w -> none (&w.owner))
+    ]),
+  ]),
+  rule "machine" "the live probe and table read this machine" ([
+    scenario "memory" "the live memory probe reads a total" ([
+      when "memory is read" (\w -> W { total = live_total (), ...w }),
+      then "the total is not 0" (\w -> is_true (w.total > 0))
+    ]),
+    scenario "table" "the live process table sees this process" ([
+      having "this process's pid" (\w -> W { pid = std::process::id (), ...w }),
+      when "the process table is read" (\w -> W { pids = live_pids (), ...w }),
+      then "it lists this process" (\w -> is_true (w.pids.contains (&w.pid)))
+    ]),
+    scenario "kill-gone" "killing a pid that does not exist fails" ([
+      having "a pid no process has" (\w -> W { pid = 999999999, ...w }),
+      when "it is killed" (\w -> W { done = Some (kill_result $ (LiveKiller.kill w.pid).block_on ()), ...w }),
+      then "the kill fails" (\w -> is_true (matches!(w.done, Some(Err(_)))))
+    ]),
+  ]),
+  rule "kill" "what one run of kill(1) came to" ([
+    scenario "cannot-run" "a kill(1) that cannot run is a kill failure that says why" ([
+      having "kill(1) not found" (\w -> W { run = Some (Err ("No such file or directory".to_string ())), ...w }),
+      when "its outcome is read" (\w -> W { done = Some (kill_result $ run_test $ outcome $ run_of $ &w), ...w }),
+      then "it failed to execute, and says why" (\w -> eq (w.done.clone ()) (Some (Err ("Failed to execute kill command: No such file or directory".to_string ()))))
+    ]),
+    scenario "killed" "a kill(1) that exits 0 is a kill" ([
+      having "kill(1) exited 0" (\w -> W { run = Some (Ok (0, String::new ())), ...w }),
+      when "its outcome is read" (\w -> W { done = Some (kill_result $ run_test $ outcome $ run_of $ &w), ...w }),
+      then "it is done" (\w -> eq (w.done.clone ()) (Some (Ok UNIT)))
+    ]),
+    scenario "refused" "a kill(1) that refuses fails with its stderr" ([
+      having "kill(1) exited 1, not permitted" (\w -> W { run = Some (Ok (1, "kill: (9) - Operation not permitted\n".to_string ())), ...w }),
+      when "its outcome is read" (\w -> W { done = Some (kill_result $ run_test $ outcome $ run_of $ &w), ...w }),
+      then "the reason is kill(1)'s stderr" (\w -> eq (w.done.clone ()) (Some (Err ("kill: (9) - Operation not permitted\n".to_string ()))))
+    ]),
+  ]),
+  rule "journal" "the std journal writes info to stdout and warnings to stderr" ([
+    scenario "both" "the std journal takes both kinds of line" ([
+      when "an info and a warning line are written" (\w -> W { done = Some (succeeded $ run_test $ StdJournal.write ([Line::Info ("an info line".to_string ()), Line::Warn ("a warning line".to_string ())].to_vec ())), ...w }),
+      then "it is done" (\w -> eq (w.done.clone ()) (Some (Ok UNIT)))
+    ]),
+  ]),
+  rule "environment" "the live environment, for the owner /proc/self names" ([
+    scenario "no-owner" "without an owner there is no live environment" ([
+      when "it is built for an owner that is gone" (\w -> W { built_for = Some (owner_of $ Err $ DaemonError::OwnerUnknown ("gone".to_string ())), ...w }),
+      then "it fails with that" (\w -> eq (w.built_for.clone ()) (Some (Err (DaemonError::OwnerUnknown ("gone".to_string ())))))
+    ]),
+    scenario "owner" "the live environment is built for the owner it is given" ([
+      when "it is built for uid 4242" (\w -> W { built_for = Some (owner_of $ Ok 4242), ...w }),
+      then "its owner is 4242" (\w -> eq (w.built_for.clone ()) (Some (Ok 4242)))
+    ]),
+    scenario "layer" "the live layer builds the environment for this process's owner" ([
+      when "the layer is built" (\w -> W { done = Some (layer_built ()), ...w }),
+      then "it is done" (\w -> eq (w.done.clone ()) (Some (Ok UNIT)))
+    ]),
+  ]),
+])
+
+-- Whether the live layer builds.
+layer_built : Result () String
+layer_built =
+  exit = run_test $ (layer ()).build ()
+  | matches!(exit, Exit::Success(_)) = Ok UNIT
+  | _                                = Err "the layer did not build".to_string ()

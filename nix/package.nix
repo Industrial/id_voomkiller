@@ -11,12 +11,13 @@ in
     inherit (manifest) version;
     src = lib.fileset.toSource {
       root = ../.;
-      fileset = lib.fileset.unions [../Cargo.toml ../Cargo.lock ../build.rs ../src ../tests];
+      # README.md: e2e/help/readme checks that it names every flag of --help.
+      fileset = lib.fileset.unions [../Cargo.toml ../Cargo.lock ../README.md ../build.rs ../src ../spec ../tests];
     };
     cargoLock.lockFile = ../Cargo.lock;
-    # The tests are the Voltaic `test` blocks: policy and daemon against fakes,
-    # live.vlt against the build machine's /proc, and tests/vlt/binary.vlt runs
-    # the binary itself until it is interrupted.
+    # The tests are the scenarios: each module's (spec/unit; policy and daemon on
+    # in-memory capabilities, live on the build machine's /proc) and the binary's
+    # (spec/e2e, which runs it until it is interrupted).
     doCheck = true;
     meta = {
       inherit (manifest) description;

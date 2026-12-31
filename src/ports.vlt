@@ -1,7 +1,7 @@
 -- The oomkiller's capabilities: every way it touches the machine, as a trait
 -- whose methods return an Effect, behind a newtype that is the capability's
 -- identity in the environment. `live.vlt` holds the real implementations;
--- the tests in `daemon.vlt` provide fakes through the same traits.
+-- the scenarios in spec/unit/daemon.vlt provide fakes through the same traits.
 
 import std::sync::Arc
 
@@ -95,7 +95,3 @@ pub type DaemonEnv = caps!(Memory, Processes, Kill, Log, Owner)
 -- | The environment from its five capabilities.
 pub env : Memory -> Processes -> Kill -> Log -> Owner -> DaemonEnv
 env memory processes kill log owner = HCons (Arc::new memory) (HCons (Arc::new processes) (HCons (Arc::new kill) (HCons (Arc::new log) (HCons (Arc::new owner) HNil))))
-
-test "each failure tells the operator what went wrong"
-  assert_eq! \-> (DaemonError::MemoryUnreadable $ "no total".to_string ()).to_string () \-> "Failed to read memory: no total"
-  assert_eq! \-> (DaemonError::OwnerUnknown $ "gone".to_string ()).to_string () \-> "Failed to get current process metadata: gone"

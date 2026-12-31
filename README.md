@@ -144,7 +144,9 @@ TOKIO_WORKER_THREADS=1 RAYON_NUM_THREADS=1 MALLOC_ARENA_MAX=2 oomkiller
 
 [devenv](https://devenv.sh): `devenv shell`, then `check` (fmt, clippy, tests,
 packaging) and `check-nix` (the flake's checks, including a NixOS VM test).
-`devenv test` runs both, as CI does. See [AGENTS.md](AGENTS.md).
+`devenv test` runs both, as CI does. `bdd` runs the scenarios, `lint` the BDD and
+docs rules, `coverage` the coverage gate. How the tests are written:
+[docs/scenarios.md](docs/scenarios.md); the rest: [AGENTS.md](AGENTS.md).
 
 ## License
 

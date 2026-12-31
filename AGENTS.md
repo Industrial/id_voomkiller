@@ -21,16 +21,18 @@ line it does not know.
 | `src/cli.vlt` | The command line: no arguments is the daemon; `status`, `--help`, `--version`; anything else exits 2 |
 | `src/policy.vlt` | Pure decisions: the threshold, the victim, the log lines |
 | `src/ports.vlt` | Capabilities, errors, the environment |
-| `src/daemon.vlt` | The check and its schedule, as effects; tested against fakes |
+| `src/daemon.vlt` | The check and its schedule, as effects |
 | `src/live.vlt` | The real machine (sysinfo, /proc, kill(1)) and `run_main`; the only file that touches it |
-| `src/lib.rs`, `src/main.rs` | `include!`s of the generated Rust, and the entry point |
-| `tests/vlt/binary.vlt`, `tests/suite.rs` | The binary itself, run until interrupted (exit 130); `suite.rs` `include!`s it |
-| `build.rs` | Compiles `src/*.vlt` into `OUT_DIR` and `tests/vlt/*.vlt` into `OUT_DIR/tests` with `voltaic-driver` |
+| `src/lib.rs`, `src/main.rs` | `id_vbdd::module!` per module (its code and its spec), and the entry point |
+| `spec/unit/<m>.vlt` | Module `m`'s scenarios, compiled inside `m`: `import super::{…}` reaches private items |
+| `spec/e2e/cli.vlt`, `tests/e2e.rs` | The binary's scenarios (the daemon until SIGINT, every flag), and the test target that runs them |
+| `build.rs` | Compiles `src/`, `spec/unit/` and `spec/e2e/` into `OUT_DIR` with `voltaic-driver` |
 | `coverage.toml` | `min = N`, the coverage gate's minimum; nothing else is allowed in it |
 | `nix/package.nix` | The package, from `Cargo.lock` alone (no generated Cargo.nix) |
 | `nix/module.nix` | `services.id_voomkiller`: unit `oomkiller.service` and its hardening |
 | `nix/test.nix` | NixOS VM test: runs as its user, kills that user's hog past 90% |
 | `devenv.nix` | The development environment; `flake.nix` never imports it |
+| `bin/onboard` | GitHub settings, topic and the `main` ruleset (`.github/rulesets/main.json`) |
 | `bin/same-codegen` | Whether src's generated Rust, test code left out, is the same as at a base commit |
 | `docs/` | The documentation; `docs/README.md` is its index |
 
@@ -41,16 +43,35 @@ Run everything through devenv; nothing else is assumed on PATH.
 ```sh
 devenv shell -- check       # fmt, clippy -D warnings, tests, cargo package
 devenv shell -- check-nix   # alejandra, nix flake check (package + VM test)
-devenv test                 # both: the CI gate
+devenv shell -- bdd         # every scenario; `bdd 'daemon/tick/*'` runs the ids a glob selects
+devenv shell -- lint        # voltaic fmt --check on src, vbdd lint, vbdd lint --docs
 devenv shell -- coverage    # cargo llvm-cov, then id_vcov check against coverage.toml
 devenv shell -- bin/same-codegen [BASE]   # src's generated Rust unchanged since BASE?
+devenv test                 # check and check-nix: the CI gate
 ```
+
+CI runs seven jobs, all required on `main`: devenv, flake, reproduce, gitleaks,
+coverage, bdd, lint.
+
+## Tests
+
+Every test is an [id_vbdd](https://github.com/Industrial/id_vbdd) scenario, written as
+having / when / then over a world `W` (see [docs/scenarios.md](docs/scenarios.md)). There
+are no `test "…"` blocks and no `#[test]`: `vbdd lint` fails on them, on a `raw`
+scenario, on a scenario without a `when` or a `then`, and on a spec no `module!` wires.
+
+The git hooks (installed by `devenv shell`) run at commit time: rustfmt, alejandra,
+gitleaks, `vlt-fmt` (staged `src/*.vlt` as `voltaic fmt` leaves them), `vbdd-lint`, and
+`bdd-fast` (`cargo test --lib -q`, the unit specs, under `systemd-run --user --scope -p
+MemoryMax=8G`; `VBDD_HOOK_WRAP` replaces that wrapper). Specs are not formatted:
+`voltaic fmt` 3.1.0 puts a whole suite on one line.
 
 ## Coverage
 
 Line coverage of the `.vlt` source is gated in CI (the `coverage` job, run by
 [id_vcov](https://github.com/Industrial/id_vcov) at the pin of flake.nix's
 `id_vcov` input) at the ratchet value in `coverage.toml` (`min = N`, nothing else).
+`spec/` is test code: it covers `src/`, and is never counted itself.
 There are no exclusions and none may be added: no ignore comments, no exclude list,
 no path filter. A path without a test seam gets a capability with a live and an
 in-memory implementation, not an exception. The value may only rise.
@@ -66,8 +87,8 @@ in-memory implementation, not an exception. The value may only rise.
   run the full gate: the compiler decides what this daemon kills.
 - `Cargo.lock` is committed and is what Nix builds from. After any dependency
   change, `cargo metadata` (or a build) updates it; never hand-edit it.
-- Behaviour changes need a test, and a VM test change when the unit's behaviour
-  on a host changes.
+- Behaviour changes need a scenario in the module's spec, and a VM test change
+  when the unit's behaviour on a host changes.
 - Keep the binary and unit name `oomkiller`: hosts and journals depend on it.
 - Commits are conventional (`feat:`, `fix:`, `chore:` …): equilibrium picks the
   next release version from them.
@@ -76,14 +97,17 @@ in-memory implementation, not an exception. The value may only rise.
 
 ## Gotchas
 
-- The live tests run on the real machine: `live.vlt`'s probe and process table
-  read this host, and the binary test starts the real daemon until it is
-  interrupted. If memory use is past 90% while they run, it kills your largest
+- The live scenarios run on the real machine: `spec/unit/live.vlt`'s probe and
+  process table read this host, and `spec/e2e/cli.vlt` starts the real daemon
+  until it is interrupted. If memory use is past 90% while they run, it kills your largest
   process, as the host's own oomkiller would.
 - kill(1)'s outcomes cannot all happen on a working host, so `outcome` takes the
-  `Output` as a value and its tests make those up.
+  `Output` as a value and its scenarios make those up.
 - sysinfo 0.33's `refresh_all` keeps dead processes, and a plain process refresh
   leaves command lines empty (#2): `refreshed` names memory and the command line.
+- After changing build.rs in a shared CARGO_TARGET_DIR, cargo may keep running the
+  old build script (an `include!` of `spec/unit/<m>.rs` not found): `cargo clean -p
+  id_voomkiller`.
 - A `voltaic fmt` run, doc comments and moved tests must not change the program:
   prove it with `bin/same-codegen origin/main` (and, for a formatting commit,
   `voltaic hash --normalised src/*.vlt` before and after).

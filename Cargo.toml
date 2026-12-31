@@ -10,11 +10,11 @@ homepage = "https://github.com/Industrial/id_voomkiller"
 readme = "README.md"
 keywords = ["oom", "memory", "daemon", "linux", "voltaic"]
 categories = ["command-line-utilities", "os::linux-apis"]
-# The crate is the Rust and Voltaic sources and tests (build.rs compiles
-# tests/vlt); the Nix and devenv files are for
-# the repository, not for crates.io.
+# The crate is the Rust and Voltaic sources and the scenarios (build.rs compiles
+# spec/); the Nix and devenv files are for the repository, not for crates.io.
 include = [
   "src/**",
+  "spec/**",
   "tests/**",
   "build.rs",
   "Cargo.toml",
@@ -33,6 +33,12 @@ sysinfo = "0.33"
 # One id_effect version per build (types do not unify across versions): pinned exactly.
 id_effect = { version = "=0.13.0", default-features = false }
 id_effect_cli = { version = "=0.13.0", default-features = false }
+# The unit layer's module! macro, and nothing else: src/lib.rs wires each module to its spec.
+id_vbdd = { version = "=0.4.1", default-features = false }
+
+# The scenarios (spec/unit, spec/e2e) run on id_vbdd's unit layer: std only, no id_effect.
+[dev-dependencies]
+id_vbdd = { version = "=0.4.1", default-features = false, features = ["unit"] }
 
 # Voltaic as a library: build.rs compiles src/*.vlt to Rust. The published
 # crates ship their generated Rust, so no voltaic binary or bootstrap is needed.
@@ -50,3 +56,9 @@ path = "src/lib.rs"
 [[bin]]
 name = "oomkiller"
 path = "src/main.rs"
+
+# The binary end to end (spec/e2e): a suite, not libtest tests.
+[[test]]
+name = "e2e"
+path = "tests/e2e.rs"
+harness = false

@@ -1,0 +1,226 @@
+-- policy's scenarios: the daemon's decisions, fed chosen readings, which is what makes every
+-- branch reachable without a machine that is actually out of memory. Compiled inside
+-- src/policy.vlt's module by `id_vbdd::module!(policy)`, so the private units (KIB, MIB, GIB)
+-- are in reach.
+
+import super::{CMDLINE_LOG_CHARS, GIB, KIB, Line, MEMORY_THRESHOLD_PERCENT, MIB, NO_VICTIM_LINE, ProcessInfo, Reading, Tick, exceeded_line, format_bytes, journal, kill_failed_line, killed_line, pick_victim, status_line, threshold_exceeded, truncate_cmdline}
+
+-- | What a policy scenario looks at: a reading, processes, a check's outcome, and what the
+-- | decision under test made of them.
+@derive Debug Clone Default
+pub data W
+  -- | A byte count to format.
+  pub bytes u64
+  -- | Used memory, in bytes.
+  pub used u64
+  -- | Total memory, in bytes.
+  pub total u64
+  -- | The process table.
+  pub processes (Vec ProcessInfo)
+  -- | The daemon's uid.
+  pub uid u32
+  -- | One process, for the journal lines.
+  pub process (Option ProcessInfo)
+  -- | A command line to cut, and the limit.
+  pub cmdline (String, usize)
+  -- | A check's outcome.
+  pub tick (Option Tick)
+  -- | Whether the threshold is exceeded.
+  pub exceeded (Option (Result bool String))
+  -- | The victim picked.
+  pub victim (Option ProcessInfo)
+  -- | A text the decision made: formatted bytes, a cut command line, a journal line.
+  pub shown String
+  -- | The journal's lines for `tick`.
+  pub lines (Vec Line)
+
+-- A process with these numbers, named `test`, run as `test --flag`.
+proc : u32 -> u32 -> u64 -> ProcessInfo
+proc pid uid memory = ProcessInfo {
+  pid,
+  uid,
+  memory,
+  name = "test".to_string (),
+  cmdline = "test --flag".to_string (),
+}
+
+-- A process with a name, a size and a command line, pid and uid chosen.
+named : u32 -> &str -> u64 -> &str -> ProcessInfo
+named pid name memory cmdline = ProcessInfo {
+  pid,
+  uid = 1000,
+  memory,
+  name = name.to_string (),
+  cmdline = cmdline.to_string (),
+}
+
+-- The world with this reading.
+reading : W -> u64 -> u64 -> W
+reading w used total = W {
+  used,
+  total,
+  ...w
+}
+
+-- The reading 95 of 100: past the threshold.
+past : Reading
+past = Reading {
+  used = 95,
+  total = 100,
+}
+
+-- The world once the threshold is checked.
+checked : W -> W
+checked w = W {
+  exceeded = Some (threshold_exceeded w.used w.total),
+  ...w
+}
+
+-- The world once a victim is picked.
+picked : W -> W
+picked w = W {
+  victim = pick_victim (w.processes.clone ()) w.uid,
+  ...w
+}
+
+-- The world once `tick` is journalled.
+journalled : W -> W
+journalled w = W {
+  lines = (w.tick.as_ref ()).map_or (Vec::new ()) (\t -> journal t),
+  ...w
+}
+
+-- The world's process; a scenario sets it before the step that reads it.
+the_process : &W -> ProcessInfo
+the_process w = (w.process.clone ()).unwrap_or_else (\-> proc 0 0 0)
+
+-- | policy's scenarios.
+pub suite : Suite W
+suite = feature "policy" "The decisions, with no I/O" ([
+  rule "bytes" "byte counts for humans: the largest unit that fits, half-up" ([
+    outline "units" "the largest unit that fits" ([(0, "0 B"), (512, "512 B"), (1023, "1023 B"), (1024, "1.0 KiB"), (2048, "2.0 KiB"), (MIB, "1.0 MiB"), (3 * MIB, "3.0 MiB"), (GIB, "1.00 GiB"), (1377468416, "1.28 GiB"), (64 * GIB, "64.00 GiB")]) (\row -> [
+      having "a byte count" (move \w -> W { bytes = row.0, ...w }),
+      when "it is formatted" (\w -> W { shown = format_bytes w.bytes, ...w }),
+      then "it reads in that unit" (move \w -> eq (w.shown.as_str ()) row.1)
+    ]),
+    outline "half-up" "the last digit rounds half up" ([(KIB + 51, "1.0 KiB"), (KIB + 52, "1.1 KiB")]) (\row -> [
+      having "a byte count just under or at a half" (move \w -> W { bytes = row.0, ...w }),
+      when "it is formatted" (\w -> W { shown = format_bytes w.bytes, ...w }),
+      then "it rounds half up" (move \w -> eq (w.shown.as_str ()) row.1)
+    ]),
+    scenario "largest" "the largest byte count does not overflow" ([
+      having "u64::MAX bytes" (\w -> W { bytes = u64::MAX, ...w }),
+      when "it is formatted" (\w -> W { shown = format_bytes w.bytes, ...w }),
+      then "it is in GiB" (\w -> eq (w.shown.as_str ()) "17179869184.00 GiB")
+    ]),
+  ]),
+  rule "threshold" "memory past 90% of total is exceeded; a zero total is broken" ([
+    scenario "ninety" "the threshold is ninety percent" ([
+      when "the threshold is read" (\w -> W { shown = MEMORY_THRESHOLD_PERCENT.to_string (), ...w }),
+      then "it is 90" (\w -> eq (w.shown.as_str ()) "90")
+    ]),
+    outline "exceeded" "at or past 90% is exceeded, under it is not" ([(89, 100, false), (90, 100, true), (900, 1000, true), (899, 1000, false), (u64::MAX, u64::MAX, true)]) (\row -> [
+      having "a reading" (move \w -> reading w row.0 row.1),
+      when "the threshold is checked" checked,
+      then "it is exceeded or not" (move \w -> eq (w.exceeded.clone ()) (Some (Ok row.2)))
+    ]),
+    scenario "zero-total" "a zero total is an error, not idle" ([
+      having "a reading of 0 of 0" (\w -> reading w 0 0),
+      when "the threshold is checked" checked,
+      then "it is an error that says the total is 0" (\w -> err_has (&(w.exceeded.clone ()).unwrap_or (Ok false)) "Total memory is 0")
+    ]),
+  ]),
+  rule "victim" "the largest process the daemon's user owns, and nobody else's" ([
+    scenario "largest" "the victim is the largest process the user owns" ([
+      having "three processes of uid 1000" (\w -> W { processes = [proc 1 1000 10, proc 2 1000 300, proc 3 1000 20].to_vec (), uid = 1000, ...w }),
+      when "a victim is picked" picked,
+      then "it is the largest" (\w -> eq (w.victim.clone ()) (Some (proc 2 1000 300)))
+    ]),
+    scenario "others" "other users' processes are never victims, however large" ([
+      having "a small process of uid 1000 between large ones of root and uid 1001" (\w -> W { processes = [proc 1 0 999999, proc 2 1000 5, proc 3 1001 888888].to_vec (), uid = 1000, ...w }),
+      when "a victim is picked" picked,
+      then "it is the user's small one" (\w -> eq (w.victim.clone ()) (Some (proc 2 1000 5)))
+    ]),
+    scenario "none-owned" "with only root's process there is no victim" ([
+      having "one process of root" (\w -> W { processes = [proc 1 0 999999].to_vec (), uid = 1000, ...w }),
+      when "a victim is picked" picked,
+      then "there is none" (\w -> none (&w.victim))
+    ]),
+    scenario "empty" "an empty table has no victim" ([
+      having "no processes" (\w -> W { uid = 1000, ...w }),
+      when "a victim is picked" picked,
+      then "there is none" (\w -> none (&w.victim))
+    ]),
+  ]),
+  rule "cmdline" "a command line is cut to the limit, ellipsis included, by characters" ([
+    outline "cut" "what fits is kept, the rest cut with ..." ([("short", 10, "short"), ("abcdefghij", 10, "abcdefghij"), ("abcdefghijkl", 10, "abcdefg..."), ("ééééééééééé", 10, "ééééééé...")]) (\row -> [
+      having "a command line and a limit" (move \w -> W { cmdline = (row.0.to_string (), row.1), ...w }),
+      when "it is cut" (\w -> W { shown = truncate_cmdline (&w.cmdline.0) w.cmdline.1, ...w }),
+      then "it is kept or cut" (move \w -> eq (w.shown.as_str ()) row.2)
+    ]),
+  ]),
+  rule "lines" "the journal's lines carry what an operator needs" ([
+    scenario "exceeded" "the exceeded line names threshold, usage and share" ([
+      having "934 MiB used of 1000 MiB" (\w -> reading w (934 * MIB) (1000 * MIB)),
+      when "the exceeded line is made" (\w -> W { shown = exceeded_line w.used w.total, ...w }),
+      then "it names all three" (\w -> eq (w.shown.as_str ()) "Memory threshold exceeded (90%): used=934.0 MiB / total=1000.0 MiB (93.4%)")
+    ]),
+    scenario "exceeded-zero" "the exceeded line survives a zero total" ([
+      having "a reading of 0 of 0" (\w -> reading w 0 0),
+      when "the exceeded line is made" (\w -> W { shown = exceeded_line w.used w.total, ...w }),
+      then "the share is 0.0%" (\w -> eq (w.shown.as_str ()) "Memory threshold exceeded (90%): used=0 B / total=0 B (0.0%)")
+    ]),
+    scenario "killed" "the killed line carries identity, size and command" ([
+      having "hog, pid 42, 2 GiB, run as hog --eat" (\w -> W { process = Some (named 42 "hog" (2 * GIB) "hog --eat"), ...w }),
+      when "the killed line is made" (\w -> W { shown = killed_line (&the_process (&w)), ...w }),
+      then "it names all of them" (\w -> eq (w.shown.as_str ()) "Killed process name=hog pid=42 rss=2.00 GiB cmdline=hog --eat")
+    ]),
+    scenario "no-cmdline" "an empty command line is logged as such" ([
+      having "a process with no command line" (\w -> W { process = Some (named 7 "z" 0 ""), ...w }),
+      when "the killed line is made" (\w -> W { shown = killed_line (&the_process (&w)), ...w }),
+      then "it says (no cmdline)" (\w -> eq (w.shown.as_str ()) "Killed process name=z pid=7 rss=0 B cmdline=(no cmdline)")
+    ]),
+    scenario "long-cmdline" "a long command line is cut in the log" ([
+      having "a process with a 300-character command line" (\w -> W { process = Some (named 7 "z" 0 (&"x".repeat 300)), ...w }),
+      when "the killed line is made" (\w -> W { shown = killed_line (&the_process (&w)), ...w }),
+      then "it carries CMDLINE_LOG_CHARS of it, ending in ..." (\w -> all ([
+        eq (w.shown.chars ().count ()) ("Killed process name=z pid=7 rss=0 B cmdline=".len () + CMDLINE_LOG_CHARS),
+        is_true (w.shown.ends_with "xx...")
+      ]))
+    ]),
+    scenario "kill-failed" "the kill-failure line carries the error" ([
+      having "a process of 1 KiB" (\w -> W { process = Some (named 9 "y" KIB ""), ...w }),
+      when "the kill-failure line is made for denied" (\w -> W { shown = kill_failed_line (&the_process (&w)) "denied", ...w }),
+      then "it names the process and the error" (\w -> eq (w.shown.as_str ()) "Failed to kill pid=9 name=y rss=1.0 KiB: denied")
+    ]),
+  ]),
+  rule "status" "the status line names threshold, use and the verdict" ([
+    outline "verdict" "past, under, and a zero total (not exceeded)" ([(934 * MIB, 1000 * MIB, "threshold=90% used=934.0 MiB total=1000.0 MiB usage=93.4% exceeded=yes"), (5 * GIB, 64 * GIB, "threshold=90% used=5.00 GiB total=64.00 GiB usage=7.8% exceeded=no"), (0, 0, "threshold=90% used=0 B total=0 B usage=0.0% exceeded=no")]) (\row -> [
+      having "a reading" (move \w -> reading w row.0 row.1),
+      when "the status line is made" (\w -> W { shown = status_line (Reading { used = w.used, total = w.total }), ...w }),
+      then "it reads so" (move \w -> eq (w.shown.as_str ()) row.2)
+    ]),
+  ]),
+  rule "journal" "what the journal says about a check" ([
+    scenario "idle" "an idle check writes nothing" ([
+      having "an idle check" (\w -> W { tick = Some Tick::Idle, ...w }),
+      when "it is journalled" journalled,
+      then "there are no lines" (\w -> len (&w.lines) 0)
+    ]),
+    scenario "killed" "a kill is logged after the exceeded line" ([
+      having "a kill past the threshold" (\w -> W { tick = Some (Tick::Killed (past ()) (proc 42 1000 (2 * GIB))), ...w }),
+      when "it is journalled" journalled,
+      then "the exceeded line, then the killed line, both info" (\w -> eq (w.lines.clone ()) ([Line::Info (exceeded_line 95 100), Line::Info (killed_line (&proc 42 1000 (2 * GIB)))].to_vec ()))
+    ]),
+    scenario "kill-failed" "a failed kill is a warning" ([
+      having "a refused kill past the threshold" (\w -> W { tick = Some (Tick::KillFailed (past ()) (proc 42 1000 KIB) ("denied".to_string ())), ...w }),
+      when "it is journalled" journalled,
+      then "the exceeded line, then the failure as a warning" (\w -> eq (w.lines.clone ()) ([Line::Info (exceeded_line 95 100), Line::Warn (kill_failed_line (&proc 42 1000 KIB) "denied")].to_vec ()))
+    ]),
+    scenario "no-victim" "a missing victim is a warning" ([
+      having "nothing to kill past the threshold" (\w -> W { tick = Some (Tick::NoVictim (past ())), ...w }),
+      when "it is journalled" journalled,
+      then "the exceeded line, then the no-victim warning" (\w -> eq (w.lines.clone ()) ([Line::Info (exceeded_line 95 100), Line::Warn (NO_VICTIM_LINE.to_string ())].to_vec ()))
+    ]),
+  ]),
+])
