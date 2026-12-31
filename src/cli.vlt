@@ -14,32 +14,32 @@ pub data Command
 -- The arguments after the program's name.
 pub parse_args : &[String] -> Result Command String
 parse_args args =
-  first = (args.first ()).map_or "" (\a -> a.as_str ())
-  | args.len () > 1                       = Err "one argument at most, not {args.len ()}"
-  | args.is_empty ()                      = Ok Command::Watch
-  | first == "--help" || first == "-h"    = Ok Command::Help
-  | first == "--version" || first == "-V" = Ok Command::Version
+  first = args.first ().map_or "" (\a -> a.as_str ())
+  | args.len () > 1                         = Err "one argument at most, not {args.len ()}"
+  | args.is_empty ()                        = Ok Command::Watch
+  | first == "--help" || first == "-h"      = Ok Command::Help
+  | first == "--version" || first == "-V"   = Ok Command::Version
   | first == "status" || first == "--check" = Ok Command::Status
-  | first.starts_with '-'                 = Err "no option named {first}"
-  | _                                     = Err "no command named {first}"
+  | first.starts_with '-'                   = Err "no option named {first}"
+  | _                                       = Err "no command named {first}"
 
 @cfg test
 words : &[&str] -> Vec String
 words xs = (xs.iter ().map (\s -> s.to_string ())).collect ()
 
 test "no arguments is the daemon"
-  assert_eq! \-> parse_args (&[]) \-> Ok Command::Watch
+  assert_eq! \-> parse_args $ &[] \-> Ok Command::Watch
 
 test "help, version and status"
-  assert_eq! \-> parse_args (&words (&["--help"])) \-> Ok Command::Help
-  assert_eq! \-> parse_args (&words (&["-h"])) \-> Ok Command::Help
-  assert_eq! \-> parse_args (&words (&["--version"])) \-> Ok Command::Version
-  assert_eq! \-> parse_args (&words (&["-V"])) \-> Ok Command::Version
-  assert_eq! \-> parse_args (&words (&["status"])) \-> Ok Command::Status
-  assert_eq! \-> parse_args (&words (&["--check"])) \-> Ok Command::Status
+  assert_eq! \-> parse_args $ &words (&["--help"]) \-> Ok Command::Help
+  assert_eq! \-> parse_args $ &words (&["-h"]) \-> Ok Command::Help
+  assert_eq! \-> parse_args $ &words (&["--version"]) \-> Ok Command::Version
+  assert_eq! \-> parse_args $ &words (&["-V"]) \-> Ok Command::Version
+  assert_eq! \-> parse_args $ &words (&["status"]) \-> Ok Command::Status
+  assert_eq! \-> parse_args $ &words (&["--check"]) \-> Ok Command::Status
 
 test "what is refused, and why"
-  assert_eq! \-> parse_args (&words (&["--loud"])) \-> Err ("no option named --loud".to_string ())
-  assert_eq! \-> parse_args (&words (&["watch"])) \-> Err ("no command named watch".to_string ())
-  assert_eq! \-> parse_args (&words (&["", ""])) \-> Err ("one argument at most, not 2".to_string ())
-  assert_eq! \-> parse_args (&words (&[""])) \-> Err ("no command named ".to_string ())
+  assert_eq! \-> parse_args $ &words (&["--loud"]) \-> Err $ "no option named --loud".to_string ()
+  assert_eq! \-> parse_args $ &words (&["watch"]) \-> Err $ "no command named watch".to_string ()
+  assert_eq! \-> parse_args $ &words (&["", ""]) \-> Err $ "one argument at most, not 2".to_string ()
+  assert_eq! \-> parse_args $ &words (&[""]) \-> Err $ "no command named ".to_string ()

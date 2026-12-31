@@ -79,5 +79,5 @@ pub env : Memory -> Processes -> Kill -> Log -> Owner -> DaemonEnv
 env memory processes kill log owner = HCons (Arc::new memory) (HCons (Arc::new processes) (HCons (Arc::new kill) (HCons (Arc::new log) (HCons (Arc::new owner) HNil))))
 
 test "each failure tells the operator what went wrong"
-  assert_eq! \-> (DaemonError::MemoryUnreadable ("no total".to_string ())).to_string () \-> "Failed to read memory: no total"
-  assert_eq! \-> (DaemonError::OwnerUnknown ("gone".to_string ())).to_string () \-> "Failed to get current process metadata: gone"
+  assert_eq! \-> (DaemonError::MemoryUnreadable $ "no total".to_string ()).to_string () \-> "Failed to read memory: no total"
+  assert_eq! \-> (DaemonError::OwnerUnknown $ "gone".to_string ()).to_string () \-> "Failed to get current process metadata: gone"
