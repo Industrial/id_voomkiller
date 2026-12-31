@@ -1,0 +1,60 @@
+-- cli's scenarios: the command line, read without touching anything. Compiled inside src/cli.vlt's
+-- module by `id_vbdd::module!(cli)`, so `super` is cli, private items included.
+
+import super::{Command, parse_args}
+
+-- | What a cli scenario looks at: the arguments, and what they parsed to.
+@derive Debug Clone Default
+pub data W
+  -- | The arguments after the program's name.
+  pub args (Vec String)
+  -- | What `parse_args` made of them.
+  pub parsed (Option (Result Command String))
+
+-- The world with these arguments, given as one space-separated string ("" for none).
+given_args : W -> &str -> W
+given_args w line = W {
+  args = (line.split_whitespace ().map (\s -> s.to_string ())).collect (),
+  ...w
+}
+
+-- The world once its arguments are parsed: the one step that calls `parse_args`.
+parsed : W -> W
+parsed w = W {
+  parsed = Some (parse_args (&w.args)),
+  ...w
+}
+
+-- | cli's scenarios.
+pub suite : Suite W
+suite = feature "cli" "The command line, read without touching anything" ([
+  rule "commands" "each command line the binary takes" ([
+    scenario "watch" "no arguments is the daemon" ([
+      having "no arguments" (\w -> given_args w ""),
+      when "they are parsed" parsed,
+      then "it is the daemon" (\w -> eq (w.parsed.clone ()) (Some (Ok Command::Watch)))
+    ]),
+    outline "known" "help, version and status, each in both spellings" ([("--help", Command::Help), ("-h", Command::Help), ("--version", Command::Version), ("-V", Command::Version), ("status", Command::Status), ("--check", Command::Status)]) (\row -> [
+      having "the argument" (move \w -> given_args w row.0),
+      when "it is parsed" parsed,
+      then "it is that command" (move \w -> eq (w.parsed.clone ()) (Some (Ok row.1)))
+    ]),
+  ]),
+  rule "refused" "anything else is refused, and says why" ([
+    outline "unknown" "an unknown option or word is named" ([("--loud", "no option named --loud"), ("watch", "no command named watch")]) (\row -> [
+      having "the argument" (move \w -> given_args w row.0),
+      when "it is parsed" parsed,
+      then "the refusal names it" (move \w -> eq (w.parsed.clone ()) (Some (Err (row.1.to_string ()))))
+    ]),
+    scenario "empty-word" "an empty argument is an unknown command" ([
+      having "one empty argument" (\w -> W { args = [String::new ()].to_vec (), ...w }),
+      when "it is parsed" parsed,
+      then "the refusal names an empty command" (\w -> eq (w.parsed.clone ()) (Some (Err ("no command named ".to_string ()))))
+    ]),
+    scenario "two" "two arguments are one too many, whatever they are" ([
+      having "two empty arguments" (\w -> W { args = [String::new (), String::new ()].to_vec (), ...w }),
+      when "they are parsed" parsed,
+      then "the refusal counts them" (\w -> eq (w.parsed.clone ()) (Some (Err ("one argument at most, not 2".to_string ()))))
+    ]),
+  ]),
+])

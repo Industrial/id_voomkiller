@@ -1,0 +1,36 @@
+-- ports' scenarios: what the daemon's one error says to the operator. Compiled inside
+-- src/ports.vlt's module by `id_vbdd::module!(ports)`.
+
+import super::{DaemonError}
+
+-- | What a ports scenario looks at: an error, and how it reads.
+@derive Debug Clone Default
+pub data W
+  -- | The error.
+  pub error (Option DaemonError)
+  -- | Its Display text.
+  pub shown String
+
+-- The world once the error is shown: the one step that calls `Display`.
+shown : W -> W
+shown w = W {
+  shown = (w.error.clone ()).map_or (String::new ()) (\e -> e.to_string ()),
+  ...w
+}
+
+-- | ports' scenarios.
+pub suite : Suite W
+suite = feature "ports" "The capabilities' error, as the operator reads it" ([
+  rule "display" "each failure tells the operator what went wrong" ([
+    scenario "memory" "unreadable memory says so, with the reason" ([
+      having "memory unreadable for want of a total" (\w -> W { error = Some (DaemonError::MemoryUnreadable ("no total".to_string ())), ...w }),
+      when "it is shown" shown,
+      then "it says memory could not be read, and why" (\w -> eq (w.shown.as_str ()) "Failed to read memory: no total")
+    ]),
+    scenario "owner" "an unknown owner says so, with the reason" ([
+      having "an owner that is gone" (\w -> W { error = Some (DaemonError::OwnerUnknown ("gone".to_string ())), ...w }),
+      when "it is shown" shown,
+      then "it says the process metadata could not be read, and why" (\w -> eq (w.shown.as_str ()) "Failed to get current process metadata: gone")
+    ]),
+  ]),
+])

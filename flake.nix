@@ -14,6 +14,20 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # The scenarios' tool, `vbdd` (lint, convert, mutants), for devenv.nix's `lint` and
+  # the git hooks, the same way. The crate itself comes from crates.io (Cargo.toml).
+  inputs.id_vbdd = {
+    url = "github:Industrial/id_vbdd/v0.4.1";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  # The `voltaic` binary (fmt, the language server), at the version of Cargo.toml's
+  # voltaic-driver pin, for devenv.nix. Moved by hand with that pin, never alone.
+  inputs.voltaic = {
+    url = "github:Industrial/voltaic/v3.1.0";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs = {
     self,
     nixpkgs,

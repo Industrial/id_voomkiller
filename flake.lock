@@ -1,6 +1,51 @@
 {
   "nodes": {
+    "id_vbdd": {
+      "inputs": {
+        "id_vcov": "id_vcov",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "voltaic": "voltaic"
+      },
+      "locked": {
+        "lastModified": 1798714449,
+        "narHash": "sha256-RS3bIDko8sEaKEOXD3UC97HbUIjw+MG7bwXo9gT2noo=",
+        "owner": "Industrial",
+        "repo": "id_vbdd",
+        "rev": "a9227dfd31f9050037b867e7b381cbffa4f64b53",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v0.4.1",
+        "repo": "id_vbdd",
+        "type": "github"
+      }
+    },
     "id_vcov": {
+      "inputs": {
+        "nixpkgs": [
+          "id_vbdd",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798668631,
+        "narHash": "sha256-3le9tXoKNJBuU81m7JxU/iykHwa8Ck6/s1ePo4DmSm0=",
+        "owner": "Industrial",
+        "repo": "id_vcov",
+        "rev": "a224b1bfc54532bb55c838f2bdf03b4990f282b5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v0.2.0",
+        "repo": "id_vcov",
+        "type": "github"
+      }
+    },
+    "id_vcov_2": {
       "inputs": {
         "nixpkgs": [
           "nixpkgs"
@@ -39,8 +84,53 @@
     },
     "root": {
       "inputs": {
-        "id_vcov": "id_vcov",
-        "nixpkgs": "nixpkgs"
+        "id_vbdd": "id_vbdd",
+        "id_vcov": "id_vcov_2",
+        "nixpkgs": "nixpkgs",
+        "voltaic": "voltaic_2"
+      }
+    },
+    "voltaic": {
+      "inputs": {
+        "nixpkgs": [
+          "id_vbdd",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798048159,
+        "narHash": "sha256-/rWVxJuhGfY/NERscHYvfVcAWWJJYBCuBeGS6B4QDRM=",
+        "owner": "Industrial",
+        "repo": "voltaic",
+        "rev": "99182e4419ebdd5078ad958c8e853b907c9313b1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v3.1.0",
+        "repo": "voltaic",
+        "type": "github"
+      }
+    },
+    "voltaic_2": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798048159,
+        "narHash": "sha256-/rWVxJuhGfY/NERscHYvfVcAWWJJYBCuBeGS6B4QDRM=",
+        "owner": "Industrial",
+        "repo": "voltaic",
+        "rev": "99182e4419ebdd5078ad958c8e853b907c9313b1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v3.1.0",
+        "repo": "voltaic",
+        "type": "github"
       }
     }
   },
