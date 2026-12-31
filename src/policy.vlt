@@ -7,44 +7,57 @@
 -- to reach for, and the arithmetic is integer: exact for the threshold, and
 -- half-up rounding for the log figures.
 
--- Kill when used memory reaches this percentage of total.
+-- | Kill when used memory reaches this percentage of total.
 pub const MEMORY_THRESHOLD_PERCENT : u64 = 90
 
--- Longest command line a log line carries, ellipsis included.
+-- | Longest command line a log line carries, ellipsis included.
 pub const CMDLINE_LOG_CHARS : usize = 240
 
 const KIB : u64 = 1024
 const MIB : u64 = 1048576
 const GIB : u64 = 1073741824
 
--- A candidate victim, as the process table read it from sysinfo and /proc.
+-- | A candidate victim, as the process table read it from sysinfo and /proc.
 @derive Debug Clone PartialEq
 pub data ProcessInfo
-  pub pid     u32
-  pub uid     u32
-  pub memory  u64
-  pub name    String
+  -- | The process id.
+  pub pid u32
+  -- | The uid owning `/proc/<pid>`.
+  pub uid u32
+  -- | Resident set size, in bytes.
+  pub memory u64
+  -- | The process name.
+  pub name String
+  -- | The command line, its arguments joined by spaces; empty when unknown.
   pub cmdline String
 
--- One memory reading, in bytes.
+-- | One memory reading, in bytes.
 @derive Debug Clone Copy PartialEq Eq
 pub data Reading
-  pub used  u64
+  -- | Memory in use.
+  pub used u64
+  -- | All memory; 0 is a broken reading.
   pub total u64
 
--- What one check did. Under the threshold nothing happens; over it, the
--- largest owned process is killed, or the kill fails, or there is none.
+-- | What one check did. Under the threshold nothing happens; over it, the
+-- | largest owned process is killed, or the kill fails, or there is none.
 @derive Debug Clone PartialEq
 pub data Tick
+  -- | Under the threshold: nothing done.
   = Idle
+  -- | Past the threshold, and the user owns no process.
   | NoVictim Reading
+  -- | Past the threshold, and this process was killed.
   | Killed Reading ProcessInfo
+  -- | Past the threshold, and killing this process failed, for this reason.
   | KillFailed Reading ProcessInfo String
 
--- A journal line: Info goes to stdout, Warn to stderr.
+-- | A journal line: Info goes to stdout, Warn to stderr.
 @derive Debug Clone PartialEq Eq
 pub data Line
+  -- | A line for stdout.
   = Info String
+  -- | A line for stderr.
   | Warn String
 
 -- `num / den` rounded half-up, to two decimals for scale 100 and one otherwise;
@@ -58,7 +71,7 @@ decimal num den scale =
   | scale == 100 = "{whole}.{frac | 02}"
   | _            = "{whole}.{frac}"
 
--- A byte count for humans: `1.28 GiB`, `3.0 MiB`, `512 B`.
+-- | A byte count for humans: `1.28 GiB`, `3.0 MiB`, `512 B`.
 pub format_bytes : u64 -> String
 format_bytes bytes
   | bytes >= GIB = "{decimal (u128::from bytes) (u128::from GIB) 100} GiB"
@@ -66,19 +79,19 @@ format_bytes bytes
   | bytes >= KIB = "{decimal (u128::from bytes) (u128::from KIB) 10} KiB"
   | _            = "{bytes} B"
 
--- Whether `used` has reached the threshold share of `total`. A zero total is a
--- broken reading, not an idle machine, so it is an error the daemon exits on.
+-- | Whether `used` has reached the threshold share of `total`. A zero total is a
+-- | broken reading, not an idle machine, so it is an error the daemon exits on.
 pub threshold_exceeded : u64 -> u64 -> Result bool String
 threshold_exceeded used total
   | total == 0 = Err $ "Total memory is 0, cannot calculate usage percentage".to_string ()
   | _          = Ok $ u128::from used * 100 >= u128::from total * u128::from MEMORY_THRESHOLD_PERCENT
 
--- The process to kill: the largest RSS among those `uid` owns. Processes of
--- other users, root included, are never candidates.
+-- | The process to kill: the largest RSS among those `uid` owns. Processes of
+-- | other users, root included, are never candidates.
 pub pick_victim : Vec ProcessInfo -> u32 -> Option ProcessInfo
 pick_victim processes uid = (processes.into_iter ().filter (\p -> p.uid == uid)).max_by_key (\p -> p.memory)
 
--- `cmdline` cut to `max_chars` characters, the last three of them `...`.
+-- | `cmdline` cut to `max_chars` characters, the last three of them `...`.
 pub truncate_cmdline : &str -> usize -> String
 truncate_cmdline cmdline max_chars =
   | cmdline.chars ().count () <= max_chars = cmdline.to_string ()
@@ -92,17 +105,20 @@ shown_cmdline p =
   | p.cmdline.is_empty () = "(no cmdline)".to_string ()
   | _                     = truncate_cmdline (&p.cmdline) CMDLINE_LOG_CHARS
 
+-- | The journal line for a reading past the threshold: threshold, used, total and share.
 pub exceeded_line : u64 -> u64 -> String
 exceeded_line used total =
   usage = decimal (u128::from used * 100) (u128::from total) 10
   "Memory threshold exceeded ({MEMORY_THRESHOLD_PERCENT}%): used={format_bytes used} / total={format_bytes total} ({usage}%)"
 
+-- | The journal line for a kill: name, pid, RSS and command line.
 pub killed_line : &ProcessInfo -> String
 killed_line p =
   rss     = format_bytes p.memory
   cmdline = shown_cmdline p
   "Killed process name={p.name} pid={p.pid} rss={rss} cmdline={cmdline}"
 
+-- | The journal line for a kill that failed, with the reason.
 pub kill_failed_line : &ProcessInfo -> &str -> String
 kill_failed_line p e =
   rss = format_bytes p.memory
@@ -113,19 +129,20 @@ yes_no b
   | b = "yes"
   | _ = "no"
 
--- What `oomkiller status` prints: the threshold, the use, and whether the
--- daemon would act on this reading. A zero total reads as not exceeded here;
--- the status command refuses such a reading before it gets this far.
+-- | What `oomkiller status` prints: the threshold, the use, and whether the
+-- | daemon would act on this reading. A zero total reads as not exceeded here;
+-- | the status command refuses such a reading before it gets this far.
 pub status_line : Reading -> String
 status_line r =
   usage    = decimal (u128::from r.used * 100) (u128::from r.total) 10
   exceeded = yes_no $ (threshold_exceeded r.used r.total).unwrap_or false
   "threshold={MEMORY_THRESHOLD_PERCENT}% used={format_bytes r.used} total={format_bytes r.total} usage={usage}% exceeded={exceeded}"
 
+-- | The journal's warning when memory is past the threshold and the user owns no process.
 pub const NO_VICTIM_LINE : &str = "Memory threshold exceeded but no killable process found"
 
--- What the journal says about one check: nothing when idle; otherwise the
--- exceeded line, then the outcome.
+-- | What the journal says about one check: nothing when idle; otherwise the
+-- | exceeded line, then the outcome.
 pub journal : &Tick -> Vec Line
 journal tick =
   | tick is Idle             = Vec::new ()

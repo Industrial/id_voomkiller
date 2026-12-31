@@ -9,16 +9,18 @@ import id_effect::{Effect, HCons, HNil, Never, caps}
 
 import crate::policy::{Line, ProcessInfo, Reading}
 
--- The daemon's one failure boundary. Both variants have the same caller
--- response, which is to stop with exit 1; they stay apart because they tell
--- the operator different things.
---
 -- A plain enum with a hand-written Display rather than an `errors` block,
 -- whose generated Display names its fields `_0`, which trips
 -- clippy::just_underscores_and_digits.
+
+-- | The daemon's one failure boundary. Both variants have the same caller
+-- | response, which is to stop with exit 1; they stay apart because they tell
+-- | the operator different things.
 @derive Debug Clone PartialEq Eq Hash
 pub data DaemonError
+  -- | Memory could not be read, or the reading is unusable (a zero total).
   = MemoryUnreadable String
+  -- | The daemon cannot tell whose processes it may kill.
   | OwnerUnknown String
 
 instance std::fmt::Display DaemonError
@@ -27,54 +29,70 @@ instance std::fmt::Display DaemonError
     | it is DaemonError::MemoryUnreadable reason = write! \-> f \-> "Failed to read memory: {reason}"
     | it is DaemonError::OwnerUnknown reason     = write! \-> f \-> "Failed to get current process metadata: {reason}"
 
--- Used and total memory. Reading is infallible; whether a reading is usable
--- is `policy.vlt`'s decision.
+-- | Used and total memory. Reading is infallible; whether a reading is usable
+-- | is `policy.vlt`'s decision.
 pub class MemoryProbe
+  -- | One reading, refreshed.
   read : &Self -> Effect Reading Never
 
--- Every process the table can name an owner for. Expensive, so the daemon asks
--- only once memory is past the threshold.
+-- | Every process the table can name an owner for. Expensive, so the daemon asks
+-- | only once memory is past the threshold.
 pub class ProcessTable
+  -- | Every live process with its owner, refreshed.
   snapshot : &Self -> Effect (Vec ProcessInfo) Never
 
--- Why a kill failed: kill(1)'s stderr, or why it could not run. A failed kill
--- is reported and the daemon carries on, so this is the whole error.
+-- | Why a kill failed: kill(1)'s stderr, or why it could not run. A failed kill
+-- | is reported and the daemon carries on, so this is the whole error.
 @derive Clone Debug PartialEq Eq
 pub newtype KillError = KillError
+  -- | The reason, as the journal shows it.
   pub reason String
 
--- SIGKILL one pid.
+-- | SIGKILL one pid.
 pub class Killer
+  -- | Kill `pid` with SIGKILL.
   kill : &Self -> u32 -> Effect () KillError
 
--- Where the daemon's lines go: stdout and stderr, which systemd sends to the journal.
+-- | Where the daemon's lines go: stdout and stderr, which systemd sends to the journal.
 pub class Journal
+  -- | Write the lines, in order.
   write : &Self -> Vec Line -> Effect () Never
 
+-- | The memory probe, as a capability in the environment.
 @derive Clone
 pub newtype Memory = Memory
+  -- | The probe.
   pub inner (Arc (dyn MemoryProbe + Send + Sync))
 
+-- | The process table, as a capability in the environment.
 @derive Clone
 pub newtype Processes = Processes
+  -- | The table.
   pub inner (Arc (dyn ProcessTable + Send + Sync))
 
+-- | The killer, as a capability in the environment.
 @derive Clone
 pub newtype Kill = Kill
+  -- | The killer.
   pub inner (Arc (dyn Killer + Send + Sync))
 
+-- | The journal, as a capability in the environment.
 @derive Clone
 pub newtype Log = Log
+  -- | The journal.
   pub inner (Arc (dyn Journal + Send + Sync))
 
--- Whose processes may die: the uid the daemon runs as. A plain value, read
--- once when the environment is built.
+-- | Whose processes may die: the uid the daemon runs as. A plain value, read
+-- | once when the environment is built.
 @derive Clone Copy Debug
 pub newtype Owner = Owner
+  -- | The uid.
   pub uid u32
 
+-- | Everything the daemon needs: memory, the process table, the killer, the journal and the owner.
 pub type DaemonEnv = caps!(Memory, Processes, Kill, Log, Owner)
 
+-- | The environment from its five capabilities.
 pub env : Memory -> Processes -> Kill -> Log -> Owner -> DaemonEnv
 env memory processes kill log owner = HCons (Arc::new memory) (HCons (Arc::new processes) (HCons (Arc::new kill) (HCons (Arc::new log) (HCons (Arc::new owner) HNil))))
 
