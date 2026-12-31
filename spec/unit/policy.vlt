@@ -98,7 +98,7 @@ the_process w = (w.process.clone ()).unwrap_or_else (\-> proc 0 0 0)
 pub suite : Suite W
 suite = feature "policy" "The decisions, with no I/O" ([
   rule "bytes" "byte counts for humans: the largest unit that fits, half-up" ([
-    outline "units" "the largest unit that fits" ([(0, "0 B"), (512, "512 B"), (1023, "1023 B"), (1024, "1.0 KiB"), (2048, "2.0 KiB"), (3 * MIB, "3.0 MiB"), (1377468416, "1.28 GiB"), (64 * GIB, "64.00 GiB")]) (\row -> [
+    outline "units" "the largest unit that fits" ([(0, "0 B"), (512, "512 B"), (1023, "1023 B"), (1024, "1.0 KiB"), (2048, "2.0 KiB"), (MIB, "1.0 MiB"), (3 * MIB, "3.0 MiB"), (GIB, "1.00 GiB"), (1377468416, "1.28 GiB"), (64 * GIB, "64.00 GiB")]) (\row -> [
       having "a byte count" (move \w -> W { bytes = row.0, ...w }),
       when "it is formatted" (\w -> W { shown = format_bytes w.bytes, ...w }),
       then "it reads in that unit" (move \w -> eq (w.shown.as_str ()) row.1)
