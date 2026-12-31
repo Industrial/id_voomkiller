@@ -1,0 +1,121 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+# The gates, as moon tasks. devenv.nix's scripts of the same names run them
+# (`devenv shell -- check` is `moon run repo:check`), CI runs those scripts, and the
+# bdd-fast hook runs `test`. The commands are the gates' own; moon only adds the cache:
+# a run whose inputs match an earlier one, in this checkout or in any worktree of it
+# (.moon/workspace.yml), is replayed with its output instead of run again.
+#
+# Inputs are what each gate reads, plus `toolchain`: the files that pin the compiler and
+# the tools (devenv.lock, and flake.lock for id_vbdd, id_vcov and voltaic), so a bump
+# re-runs everything. A file a gate reads that is not listed here makes a stale pass
+# possible; add it.
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'spec/**/*'
+    - 'tests/**/*'
+    - 'build.rs'
+    - 'Cargo.toml'
+    - 'Cargo.lock'
+    # cargo package includes them, and a scenario may read README.md.
+    - 'README.md'
+    - 'LICENSE'
+  # What vbdd lint reads: every .vlt, .rs and .md of the tree, named by directory so that
+  # no build output under target/ can reach the hash.
+  tree:
+    - 'src/**/*'
+    - 'spec/**/*'
+    - 'tests/**/*'
+    - 'build.rs'
+    - '*.md'
+    - 'docs/**/*'
+  toolchain:
+    - 'devenv.nix'
+    - 'devenv.yaml'
+    - 'devenv.lock'
+    - 'flake.lock'
+tasks:
+  check:
+    description: 'fmt, clippy -D warnings, every test, cargo package (CI job `devenv`)'
+    script: |
+      set -euo pipefail
+      cargo fmt --check
+      cargo clippy --locked --all-targets -- -D warnings
+      cargo test --locked
+      cargo package --locked --allow-dirty --quiet
+    inputs:
+      - '@group(sources)'
+      - '@group(toolchain)'
+  check-nix:
+    description: 'alejandra --check, nix flake check (`devenv test` runs it after check)'
+    script: |
+      set -euo pipefail
+      git ls-files -z "*.nix" | xargs -0 alejandra --check --quiet
+      nix flake check -L
+    # What the flake reads: the package's fileset (nix/package.nix: `sources`), flake.nix
+    # and flake.lock, nix/ (a NixOS test lives there), and the .nix files alejandra checks.
+    # A flake that reads anything else needs it added here.
+    inputs:
+      - '@group(sources)'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'devenv.nix'
+      - 'nix/**/*'
+  test:
+    description: "the library's scenarios (spec/unit), a few seconds when warm (the bdd-fast hook)"
+    script: |
+      set -euo pipefail
+      cargo test --lib -q
+    inputs:
+      - '@group(sources)'
+      - '@group(toolchain)'
+  bdd:
+    description: 'every scenario (spec/unit, spec/e2e), JUnit per feature in target/bdd/ (CI job `bdd`)'
+    # VBDD_SCENARIO (devenv.nix `bdd GLOB` sets it) selects scenario ids, so it is part of
+    # the hash: each glob is cached on its own.
+    script: |
+      set -euo pipefail
+      mkdir -p target/bdd
+      export VBDD_JUNIT="$PWD/target/bdd"
+      cargo test --locked -q -- --nocapture
+    inputs:
+      - '@group(sources)'
+      - '@group(toolchain)'
+      - '$VBDD_SCENARIO'
+    outputs:
+      - 'target/bdd/**/*'
+  lint:
+    description: 'voltaic fmt --check on src, vbdd lint, vbdd lint --docs on the whole tree (CI job `lint`)'
+    script: |
+      set -euo pipefail
+      git ls-files -z 'src/*.vlt' | xargs -0 -r voltaic fmt --check
+      vbdd lint .
+      vbdd lint --docs .
+    inputs:
+      - '@group(tree)'
+      - '@group(toolchain)'
+  docs:
+    description: 'vbdd lint --docs on the whole tree: fails while a fill marker is left'
+    script: |
+      set -euo pipefail
+      vbdd lint --docs .
+    inputs:
+      - '@group(tree)'
+      - '@group(toolchain)'
+  coverage:
+    description: 'cargo llvm-cov, then id_vcov check against coverage.toml (CI job `coverage`)'
+    script: |
+      set -euo pipefail
+      mkdir -p target
+      cargo llvm-cov --locked --no-report
+      cargo llvm-cov report --no-default-ignore-filename-regex \
+        --ignore-filename-regex '/rustc/|/\.cargo/(registry|git)/|/nix/store/' \
+        --lcov --output-path target/cov.lcov
+      id_vcov check --lcov target/cov.lcov | tee target/cov.txt
+    inputs:
+      - '@group(sources)'
+      - '@group(toolchain)'
+      - 'coverage.toml'
+    outputs:
+      - 'target/cov.lcov'
+      - 'target/cov.txt'
