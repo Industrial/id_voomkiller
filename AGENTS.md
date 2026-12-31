@@ -32,6 +32,7 @@ line it does not know.
 | `nix/module.nix` | `services.id_voomkiller`: unit `oomkiller.service` and its hardening |
 | `nix/test.nix` | NixOS VM test: runs as its user, kills that user's hog past 90% |
 | `devenv.nix` | The development environment; `flake.nix` never imports it |
+| `moon.yml`, `.moon/workspace.yml` | The gates as moon tasks with their inputs; the cache shared across worktrees |
 | `bin/onboard` | GitHub settings, topic and the `main` ruleset (`.github/rulesets/main.json`) |
 | `bin/same-codegen` | Whether src's generated Rust, test code left out, is the same as at a base commit |
 | `docs/` | The documentation; `docs/README.md` is its index |
@@ -53,6 +54,13 @@ devenv test                 # check and check-nix: the CI gate
 CI runs seven jobs, all required on `main`: devenv, flake, reproduce, gitleaks,
 coverage, bdd, lint.
 
+The gates are moon tasks (`moon.yml`, project `repo`); the devenv scripts above only run
+`moon run repo:<gate>`. A gate whose inputs match a run in this checkout or in any git
+worktree of it (`.moon/workspace.yml` shares the cache) is replayed, output included,
+instead of run again. A gate that reads a file its `inputs` do not list can pass stale:
+add the file to `moon.yml` when you add such a read. `moon run repo:<gate> --force`
+re-runs one regardless.
+
 ## Tests
 
 Every test is an [id_vbdd](https://github.com/Industrial/id_vbdd) scenario, written as
@@ -62,7 +70,8 @@ scenario, on a scenario without a `when` or a `then`, and on a spec no `module!`
 
 The git hooks (installed by `devenv shell`) run at commit time: rustfmt, alejandra,
 gitleaks, `vlt-fmt` (staged `src/*.vlt` as `voltaic fmt` leaves them), `vbdd-lint`, and
-`bdd-fast` (`cargo test --lib -q`, the unit specs, under `systemd-run --user --scope -p
+`bdd-fast` (`moon run repo:test`, that is `cargo test --lib -q`, the unit specs, under
+`systemd-run --user --scope -p
 MemoryMax=8G`; `VBDD_HOOK_WRAP` replaces that wrapper). Specs are not formatted:
 `voltaic fmt` 3.1.0 puts a whole suite on one line.
 

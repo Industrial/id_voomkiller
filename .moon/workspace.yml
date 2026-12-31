@@ -1,0 +1,29 @@
+$schema: 'https://moonrepo.dev/schemas/workspace.json'
+# One project: the repository itself (moon.yml). Its id is `repo` in every id_v* copy, so
+# bin/rename leaves it alone and `moon run repo:check` means the same everywhere.
+projects:
+  repo: '.'
+defaultProject: 'repo'
+vcs:
+  client: 'git'
+  defaultBranch: 'main'
+# Never hash what is not source. moon's input globs do not consult .gitignore: a `**` input
+# would pick up build output (cargo and voltaic leave .rs files under target/), devenv's
+# state and moon's own logs, and two checkouts would never share a hash. moon.yml names
+# its inputs by directory as well; these patterns are the second line.
+hasher:
+  ignorePatterns:
+    - '**/target/**'
+    - '**/result*'
+    - '**/.devenv/**'
+    - '**/.direnv/**'
+    - '**/.moon/cache/**'
+    - '.pre-commit-config.yaml'
+# Share task outputs between all worktrees of this repo on this machine: a worktree whose
+# inputs match a run already cached in another checkout (the main one, a sibling worktree)
+# hydrates from it instead of re-running. Without this every new worktree starts cold and
+# re-runs every gate. moon >= 2.5; the setting loses its unstable_ prefix in 2.7.
+experiments:
+  casOutputsCache: true
+cache:
+  unstable_sharedWorktreeCache: true

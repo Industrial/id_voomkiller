@@ -148,6 +148,10 @@ packaging) and `check-nix` (the flake's checks, including a NixOS VM test).
 docs rules, `coverage` the coverage gate. How the tests are written:
 [docs/scenarios.md](docs/scenarios.md); the rest: [AGENTS.md](AGENTS.md).
 
+Each of these is a [moon](https://moonrepo.dev) task (`moon.yml`). A gate whose inputs have
+not changed since a run in this checkout, or in any git worktree of it, is replayed from moon's
+cache instead of run again.
+
 ## License
 
 MIT
