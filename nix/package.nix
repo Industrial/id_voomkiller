@@ -11,7 +11,8 @@ in
     inherit (manifest) version;
     src = lib.fileset.toSource {
       root = ../.;
-      fileset = lib.fileset.unions [../Cargo.toml ../Cargo.lock ../build.rs ../src ../spec ../tests];
+      # README.md: e2e/help/readme checks that it names every flag of --help.
+      fileset = lib.fileset.unions [../Cargo.toml ../Cargo.lock ../README.md ../build.rs ../src ../spec ../tests];
     };
     cargoLock.lockFile = ../Cargo.lock;
     # The tests are the scenarios: each module's (spec/unit; policy and daemon on
