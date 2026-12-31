@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8
+
+### Fixes and other changes
+
+- chore(deps): bump 3 dependencies to their latest releases (#33) (664ea39)
+- build: the gates are moon tasks, cached across worktrees (#31) (587704d)
+
 ## 0.1.7
 
 ### Fixes and other changes
