@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# bin/onboard OWNER/REPO: the GitHub settings an id_v* repository needs, which a
+# template does not carry over. Idempotent: run it again at any time.
+#
+#   - allow auto-merge, delete the head branch on merge
+#   - topic `id-v` (existing topics kept)
+#   - the `main` ruleset from .github/rulesets/main.json (created, or updated in place):
+#     no deletion, no force push, linear history, and all seven CI jobs required:
+#     devenv, flake, reproduce, gitleaks, coverage, bdd, lint
+#
+# Apply it only once the repository passes all seven on main: a required check that
+# fails stalls every pull request, equilibrium's update PRs included. A repository
+# made from this template passes them unedited. `--check` only prints what differs
+# from the live ruleset and changes nothing.
+#
+# Needs GH_TOKEN for an account with admin rights on the repository, e.g.
+#   GH_TOKEN=$(gh auth token --user Industrial) bin/onboard Industrial/id_vfoo
+set -euo pipefail
+
+check=0
+if [ "${1:-}" = --check ]; then
+    check=1
+    shift
+fi
+repo=${1:-}
+if [[ ! $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "usage: bin/onboard [--check] OWNER/REPO" >&2
+    exit 2
+fi
+: "${GH_TOKEN:?set GH_TOKEN, e.g. GH_TOKEN=\$(gh auth token --user Industrial)}"
+export GH_TOKEN
+ruleset="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.github/rulesets/main.json"
+
+# The checks the ruleset requires, one per line, sorted: from the file, or from the live
+# ruleset named main (nothing when there is none).
+wanted_checks() {
+    jq -r '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' "$ruleset" | sort
+}
+live_checks() {
+    local id
+    id=$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main") | .id' | head -1)
+    [ -n "$id" ] || return 0
+    gh api "repos/$repo/rulesets/$id" --jq '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' | sort
+}
+
+if [ "$check" = 1 ]; then
+    if diff <(live_checks) <(wanted_checks) >/dev/null; then
+        echo "ruleset: main requires $(wanted_checks | paste -sd, -), as the file says"
+        exit 0
+    fi
+    echo "ruleset: main differs from .github/rulesets/main.json (< live, > file):"
+    diff <(live_checks) <(wanted_checks) || true
+    exit 1
+fi
+
+gh api -X PATCH "repos/$repo" -F allow_auto_merge=true -F delete_branch_on_merge=true --silent
+echo "settings: allow_auto_merge, delete_branch_on_merge"
+
+gh api "repos/$repo/topics" --jq '{names: ((.names + ["id-v"]) | unique)}' |
+    gh api -X PUT "repos/$repo/topics" --input - --jq '"topics: " + (.names | join(", "))'
+
+id=$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main") | .id' | head -1)
+if [ -n "$id" ]; then
+    gh api -X PUT "repos/$repo/rulesets/$id" --input "$ruleset" --jq '"ruleset: main updated (" + (.id | tostring) + ")"'
+else
+    gh api -X POST "repos/$repo/rulesets" --input "$ruleset" --jq '"ruleset: main created (" + (.id | tostring) + ")"'
+fi
+
+if gh secret list -R "$repo" 2>/dev/null | grep -q '^CARGO_REGISTRY_TOKEN\b'; then
+    echo "secret: CARGO_REGISTRY_TOKEN is set"
+else
+    cat <<MSG
+secret: CARGO_REGISTRY_TOKEN is not set. publish.yml needs it for the crate's first
+publish (later ones can use crates.io Trusted Publishing). Set it with:
+
+  cd ~/.dotfiles && bin/with-devenv bin/secret-to-github crates-io-token CARGO_REGISTRY_TOKEN $repo
+MSG
+fi
