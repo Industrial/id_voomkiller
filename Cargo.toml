@@ -34,11 +34,11 @@ sysinfo = "0.33"
 id_effect = { version = "=0.13.0", default-features = false }
 id_effect_cli = { version = "=0.13.0", default-features = false }
 # The unit layer's module! macro, and nothing else: src/lib.rs wires each module to its spec.
-id_vbdd = { version = "=0.4.1", default-features = false }
+id_vbdd = { version = "=0.4.2", default-features = false }
 
 # The scenarios (spec/unit, spec/e2e) run on id_vbdd's unit layer: std only, no id_effect.
 [dev-dependencies]
-id_vbdd = { version = "=0.4.1", default-features = false, features = ["unit"] }
+id_vbdd = { version = "=0.4.2", default-features = false, features = ["unit"] }
 
 # Voltaic as a library: build.rs compiles src/*.vlt to Rust. The published
 # crates ship their generated Rust, so no voltaic binary or bootstrap is needed.
