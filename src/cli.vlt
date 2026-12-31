@@ -2,16 +2,22 @@
 -- the binary is the daemon, as the unit runs it; anything it does not know
 -- exits 2 with the usage and never starts a watcher (#17).
 
+-- | What `--help` prints, and what a refused command line prints after its reason.
 pub const USAGE : &str = "usage: oomkiller\n       oomkiller status | --check\n       oomkiller --version | --help\n\n  With no arguments, watch memory every second and SIGKILL this user's\n  largest process once use reaches 90%. `status` (or `--check`) prints the\n  threshold and the current memory use once, and changes nothing."
 
+-- | What the command line asks for.
 @derive Debug Clone Copy PartialEq Eq
 pub data Command
+  -- | No arguments: the daemon, as the unit runs it.
   = Watch
+  -- | `status` or `--check`: the threshold and the use, printed once.
   | Status
+  -- | `--help` or `-h`: the usage.
   | Help
+  -- | `--version` or `-V`: the crate's version.
   | Version
 
--- The arguments after the program's name.
+-- | The arguments after the program's name, as a command, or why they are refused.
 pub parse_args : &[String] -> Result Command String
 parse_args args =
   first = args.first ().map_or "" (\a -> a.as_str ())

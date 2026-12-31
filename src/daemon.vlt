@@ -23,10 +23,10 @@ instance Monad (Effect e r)
 
   bind m f = m.flat_map f
 
--- Seconds between memory checks. A check only refreshes memory totals (one
--- read of /proc/meminfo); the process table is walked only past the threshold.
--- At 5 seconds a parallel link or a large backtest could take a 61 GiB host
--- from 80% to exhaustion between two checks.
+-- | Seconds between memory checks. A check only refreshes memory totals (one
+-- | read of /proc/meminfo); the process table is walked only past the threshold.
+-- | At 5 seconds a parallel link or a large backtest could take a 61 GiB host
+-- | from 80% to exhaustion between two checks.
 pub const INTERVAL_SECS : u64 = 1
 
 reading : Effect Reading DaemonError DaemonEnv
@@ -63,7 +63,7 @@ candidates uid r =
     ps <- listed
     act r $ pick_victim ps uid
 
--- One check. It fails only when the reading is unusable, which ends the daemon.
+-- | One check. It fails only when the reading is unusable, which ends the daemon.
 pub tick : Effect Tick DaemonError DaemonEnv
 tick = do
   r <- reading ()
@@ -77,14 +77,14 @@ write lines =
   log : Need Log = need ()
   log.flat_map (move \l -> (l.inner.write lines).widen ().any_env ())
 
--- One check, journalled.
+-- | One check, journalled.
 pub step : Effect Tick DaemonError DaemonEnv
 step = do
   t <- tick ()
   write $ journal $ &t
   pure t
 
--- `step`, repeated on `schedule` until a check fails.
+-- | `step`, repeated on `schedule` until a check fails.
 pub run_on : given <Out: Send + 'static> Schedule Out Tick -> Effect Out DaemonError DaemonEnv
 run_on schedule = Effect::repeat crate::daemon::step schedule
 
@@ -96,16 +96,16 @@ fail_loudly e =
     write $ [line].to_vec ()
     fail e
 
--- `oomkiller status`: one reading, journalled as a status line. It walks no
--- process table and kills nothing. An unusable reading fails, as the daemon
--- would.
+-- | `oomkiller status`: one reading, journalled as a status line. It walks no
+-- | process table and kills nothing. An unusable reading fails, as the daemon
+-- | would.
 pub status : Effect () DaemonError DaemonEnv
 status = do
   r <- reading ()
   | threshold_exceeded r.used r.total is Err e = fail $ DaemonError::MemoryUnreadable e
   | _                                          = write $ [Line::Info (status_line r)].to_vec ()
 
--- The daemon: a check every INTERVAL_SECS, forever, until one fails.
+-- | The daemon: a check every INTERVAL_SECS, forever, until one fails.
 pub daemon : Effect u64 DaemonError DaemonEnv
 daemon = (run_on $ Schedule::spaced $ Duration::from_secs INTERVAL_SECS).catch fail_loudly
 

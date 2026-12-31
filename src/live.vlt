@@ -173,17 +173,19 @@ built uid =
       uid,
     })
 
+-- | The live environment as a layer: sysinfo, /proc, kill(1), stdout and stderr, for this process's uid.
 pub layer : Layer DaemonEnv DaemonError
 layer = Layer::effect crate::live::live_env
 
+-- | The crate's version, as `--version` prints it.
 pub const VERSION : &str = env! \-> "CARGO_PKG_VERSION"
 
--- Exit status for a command line the binary does not take.
+-- | Exit status for a command line the binary does not take.
 pub const USAGE_ERROR : u8 = 2
 
--- The program, by its command line: the daemon (no arguments) or `status` on
--- the live environment, run by run_main; help and version printed; anything
--- else refused with the usage, before any environment is built (#17).
+-- | The program, by its command line: the daemon (no arguments) or `status` on
+-- | the live environment, run by run_main; help and version printed; anything
+-- | else refused with the usage, before any environment is built (#17).
 pub start : ExitCode
 start =
   args = (((std::env::args_os ()).skip 1).map (\a -> a.to_string_lossy ().into_owned ())).collect () : Vec String
