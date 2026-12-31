@@ -288,7 +288,7 @@ test "status journals one line and kills nothing, even past the threshold"
   exit = run_test $ (status ()).provide_all (f.env.clone ())
   assert! \-> matches!(exit, Exit::Success(_))
   assert! \-> killed_of (&f) == Vec::new ()
-  assert! \-> lines_of (&f) == [Line::Info (status_line (full ()))].to_vec ()
+  assert! \-> lines_of (&f) == [Line::Info (status_line $ full ())].to_vec ()
 
 test "status fails on an unusable reading"
   f = fakes (Reading {
