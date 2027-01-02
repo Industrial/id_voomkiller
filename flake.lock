@@ -9,16 +9,16 @@
         "voltaic": "voltaic"
       },
       "locked": {
-        "lastModified": 1798847200,
-        "narHash": "sha256-o1tCDP+59CYgJ76B9h9CbiAD++H+If+AK/iDgbfFNAc=",
+        "lastModified": 1798900956,
+        "narHash": "sha256-y7nurY5aEkLnziaeptrToJBOvx64O8e54Ic3XA0WQ5g=",
         "owner": "Industrial",
         "repo": "id_vbdd",
-        "rev": "88331d72ebcf3745dea93e8f1c9b14114a5fd058",
+        "rev": "6b485e9fbbc74e0c03b704857c82f96fc326cca9",
         "type": "github"
       },
       "original": {
         "owner": "Industrial",
-        "ref": "v0.4.3",
+        "ref": "v0.4.4",
         "repo": "id_vbdd",
         "type": "github"
       }
@@ -31,16 +31,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798839427,
-        "narHash": "sha256-QkxRm2RlEbiZs09sExxGJrpt5orxv/kA8jMpkR9XRtY=",
+        "lastModified": 1798894624,
+        "narHash": "sha256-obPnZYTw9z7ORxnPRipNMCPhUDXXNPQ/i7kjpJPDyj4=",
         "owner": "Industrial",
         "repo": "id_vcov",
-        "rev": "92d5ef7164dd69275ec7a4ccb808a042d72e02d9",
+        "rev": "338ea63fc8cc927d5df1cfa850ee204cbbe34851",
         "type": "github"
       },
       "original": {
         "owner": "Industrial",
-        "ref": "v0.2.2",
+        "ref": "v0.2.3",
         "repo": "id_vcov",
         "type": "github"
       }
@@ -52,16 +52,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798839427,
-        "narHash": "sha256-QkxRm2RlEbiZs09sExxGJrpt5orxv/kA8jMpkR9XRtY=",
+        "lastModified": 1798894624,
+        "narHash": "sha256-obPnZYTw9z7ORxnPRipNMCPhUDXXNPQ/i7kjpJPDyj4=",
         "owner": "Industrial",
         "repo": "id_vcov",
-        "rev": "92d5ef7164dd69275ec7a4ccb808a042d72e02d9",
+        "rev": "338ea63fc8cc927d5df1cfa850ee204cbbe34851",
         "type": "github"
       },
       "original": {
         "owner": "Industrial",
-        "ref": "v0.2.2",
+        "ref": "v0.2.3",
         "repo": "id_vcov",
         "type": "github"
       }
@@ -98,16 +98,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798048159,
-        "narHash": "sha256-/rWVxJuhGfY/NERscHYvfVcAWWJJYBCuBeGS6B4QDRM=",
+        "lastModified": 1798889776,
+        "narHash": "sha256-86sMExWne5GJ3HzW8Mp70NSj3EQM+IDY53+I4OYXJXU=",
         "owner": "Industrial",
         "repo": "voltaic",
-        "rev": "99182e4419ebdd5078ad958c8e853b907c9313b1",
+        "rev": "59cd2bf96af1a3cf49281da1413bca60ce39d004",
         "type": "github"
       },
       "original": {
         "owner": "Industrial",
-        "ref": "v3.1.0",
+        "ref": "v3.2.0",
         "repo": "voltaic",
         "type": "github"
       }
@@ -119,16 +119,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798048159,
-        "narHash": "sha256-/rWVxJuhGfY/NERscHYvfVcAWWJJYBCuBeGS6B4QDRM=",
+        "lastModified": 1798889776,
+        "narHash": "sha256-86sMExWne5GJ3HzW8Mp70NSj3EQM+IDY53+I4OYXJXU=",
         "owner": "Industrial",
         "repo": "voltaic",
-        "rev": "99182e4419ebdd5078ad958c8e853b907c9313b1",
+        "rev": "59cd2bf96af1a3cf49281da1413bca60ce39d004",
         "type": "github"
       },
       "original": {
         "owner": "Industrial",
-        "ref": "v3.1.0",
+        "ref": "v3.2.0",
         "repo": "voltaic",
         "type": "github"
       }

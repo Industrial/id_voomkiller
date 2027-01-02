@@ -10,21 +10,21 @@
   # this input's pin from flake.lock. It is here, tag-pinned, so equilibrium
   # moves it like any other id_v* pin; the outputs below never use it.
   inputs.id_vcov = {
-    url = "github:Industrial/id_vcov/v0.2.2";
+    url = "github:Industrial/id_vcov/v0.2.3";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
   # The scenarios' tool, `vbdd` (lint, convert, mutants), for devenv.nix's `lint` and
   # the git hooks, the same way. The crate itself comes from crates.io (Cargo.toml).
   inputs.id_vbdd = {
-    url = "github:Industrial/id_vbdd/v0.4.3";
+    url = "github:Industrial/id_vbdd/v0.4.4";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
   # The `voltaic` binary (fmt, the language server), at the version of Cargo.toml's
   # voltaic-driver pin, for devenv.nix. Moved by hand with that pin, never alone.
   inputs.voltaic = {
-    url = "github:Industrial/voltaic/v3.1.0";
+    url = "github:Industrial/voltaic/v3.2.0";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
