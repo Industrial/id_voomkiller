@@ -10,14 +10,14 @@
   # this input's pin from flake.lock. It is here, tag-pinned, so equilibrium
   # moves it like any other id_v* pin; the outputs below never use it.
   inputs.id_vcov = {
-    url = "github:Industrial/id_vcov/v0.2.1";
+    url = "github:Industrial/id_vcov/v0.2.2";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
   # The scenarios' tool, `vbdd` (lint, convert, mutants), for devenv.nix's `lint` and
   # the git hooks, the same way. The crate itself comes from crates.io (Cargo.toml).
   inputs.id_vbdd = {
-    url = "github:Industrial/id_vbdd/v0.4.2";
+    url = "github:Industrial/id_vbdd/v0.4.3";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
